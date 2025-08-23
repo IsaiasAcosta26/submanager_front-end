@@ -16,7 +16,8 @@ export type RootStackParamList = {
   Notifications: { items?: any[] } | undefined;
   Settings: undefined;
   CategoryDetail: { category: string; amount: number };
-  Subscriptions: undefined;
+  // ➕ Añadido: parámetros opcionales para abrir Suscripciones con un preset
+  Subscriptions: { preset?: 'upcoming'; days?: number } | undefined;
 };
 
 const Tab = createBottomTabNavigator<RootStackParamList>();
@@ -38,9 +39,7 @@ function BellIcon({ focused }: { focused: boolean }) {
             paddingHorizontal: 4,
           }}
         >
-          <Text
-            style={{ color: 'white', fontSize: 10, fontWeight: '800', textAlign: 'center' }}
-          >
+          <Text style={{ color: 'white', fontSize: 10, fontWeight: '800', textAlign: 'center' }}>
             {unread > 99 ? '99+' : unread}
           </Text>
         </View>

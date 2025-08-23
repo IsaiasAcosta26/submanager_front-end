@@ -1,46 +1,97 @@
-// ====== Contratos flexibles (no rompemos si el BE cambia nombres) ======
+// src/api/models.ts
 
-export type DashboardDto = {
-  accountId?: number;
-  summary?: { totalSpend?: number; periodDays?: number };
-  topCategories?: Array<{ category?: string; name?: string; amount?: number; value?: number }>;
-  monthlySpend?: Array<{ month?: string; label?: string; period?: string; amount?: number; value?: number }>;
-  notifications?: Array<{ id?: string | number; title?: string; createdAt?: string }>;
-} & Record<string, any>;
+// ======== Tipos UI (internos del front) ========
+export type TopCategoryUI = { name: string; amount: number };
+export type MonthlyPointUI = { label: string; amount: number };
 
-// ====== Forma normalizada para la UI ======
+export type NotificationUI = {
+  id: number;
+  title?: string;
+  message?: string;
+  createdAt?: string; // ISO
+  dueDate?: string;   // ISO
+  status?: 'PENDING' | 'READ' | string;
+  type?: string;
+};
 
 export type DashboardUI = {
-  summary: { totalSpend: number; periodDays: number };
-  topCategories: Array<{ category: string; amount: number }>;
-  monthlySpend: Array<{ label: string; amount: number }>;
-  notifications: Array<{ id: string | number; title: string; createdAt?: string }>;
+  total: number;                        // viene de monthlyTotal
+  topCategories: TopCategoryUI[];       // mapeo de CategorySlice
+  monthlySpend: MonthlyPointUI[];       // tu DTO no trae serie -> vacío
+  notifications: NotificationUI[];      // NotificationItem embebido
 };
 
-// ====== Mapper central (si el BE cambia, tocamos sólo aquí) ======
+// ======== Tipo que representa TU backend (para que el import funcione) ========
+export type DashboardDto = {
+  monthlyTotal: number | string | null;
+  topCategories?: {
+    categoryId: number;
+    categoryName: string;
+    totalMonthly: number | string;
+  }[];
+  upcomingRenewals?: {
+    id: number;
+    name: string;
+    provider: string;
+    nextRenewalDate: string; // LocalDate
+    price: number | string;
+    currency: string;
+    billingCycle: string;
+    status: string;
+  }[];
+  notifications?: {
+    id: number;
+    type?: string;
+    title?: string;
+    message?: string;
+    dueDate?: string;    // LocalDate
+    createdAt?: string;  // Instant
+    status?: 'PENDING' | 'READ' | string; // por si viene
+  }[];
+};
 
-export const mapDashboardToUI = (dto: DashboardDto): DashboardUI => {
-  const cats = (dto.topCategories ?? (dto as any).categories ?? []) as any[];
-  const months = (dto.monthlySpend ?? (dto as any).spendByMonth ?? (dto as any).months ?? []) as any[];
-  const notifs = (dto.notifications ?? (dto as any).alerts ?? []) as any[];
+// ======== Helpers ========
+const num = (v: any) => {
+  const n = typeof v === 'string' ? Number(v) : v;
+  return Number.isFinite(n) ? Number(n) : 0;
+};
+
+// ======== Mapeos desde tu backend ========
+
+/** Mapea tu DashboardDto real al modelo que consumen las pantallas */
+export function mapDashboardToUI(api: DashboardDto): DashboardUI {
+  const topCategories: TopCategoryUI[] = Array.isArray(api?.topCategories)
+    ? api.topCategories.map((c: any) => ({
+        name: c?.categoryName ?? 'N/A',
+        amount: num(c?.totalMonthly),
+      }))
+    : [];
+
+  const notifications: NotificationUI[] = Array.isArray(api?.notifications)
+    ? api.notifications.map((n: any) => ({
+        id: Number(n?.id ?? 0),
+        title: n?.title ?? undefined,
+        message: n?.message ?? undefined,
+        createdAt: n?.createdAt ?? undefined,
+        dueDate: n?.dueDate ?? undefined,
+        type: n?.type ?? undefined,
+        status: n?.status ?? undefined,
+      }))
+    : [];
 
   return {
-    summary: {
-      totalSpend: Number(dto.summary?.totalSpend ?? (dto as any).totalSpend ?? 0),
-      periodDays: Number(dto.summary?.periodDays ?? (dto as any).periodDays ?? 30),
-    },
-    topCategories: cats.map((it) => ({
-      category: it.category ?? it.name ?? it.title ?? 'N/A',
-      amount: Number(it.amount ?? it.value ?? 0),
-    })),
-    monthlySpend: months.map((it) => ({
-      label: it.month ?? it.label ?? it.period ?? 'N/A',
-      amount: Number(it.amount ?? it.value ?? 0),
-    })),
-    notifications: notifs.map((it, i) => ({
-      id: it.id ?? i,
-      title: it.title ?? 'Notificación',
-      createdAt: it.createdAt,
-    })),
+    total: num(api?.monthlyTotal),
+    topCategories,
+    monthlySpend: [], // no hay serie mensual en tu DTO actual
+    notifications,
   };
-};
+}
+
+/** ImportSubscriptionsResultDto -> resumen amigable */
+export function summarizeImportResult(res: any) {
+  const totalRows = Number(res?.totalRows ?? 0);
+  const imported  = Number(res?.imported ?? 0);
+  const failed    = Number(res?.failed ?? 0);
+  const errors    = Array.isArray(res?.errors) ? res.errors : [];
+  return { totalRows, imported, failed, errors };
+}

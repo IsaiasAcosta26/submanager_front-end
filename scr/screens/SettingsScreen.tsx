@@ -13,10 +13,12 @@ import {
   DASHBOARD_DEFAULTS,
   type DashboardFilters,
 } from '../ui/config';
+// al inicio (importaciones)
 import { dashboardApi, meApi, importApi } from '../api/client';
 import type { DashboardDto } from '../api/models';
-import { mapDashboardToUI } from '../api/models';
+import { mapDashboardToUI, summarizeImportResult } from '../api/models'; // <= añade esto
 import * as DocumentPicker from 'expo-document-picker';
+
 
 export default function SettingsScreen() {
   const [ip, setIp] = useState('');
@@ -99,21 +101,39 @@ export default function SettingsScreen() {
     Linking.openURL(url);
   };
 
-  const onImportCsv = async () => {
-    try {
-      setImporting(true);
-      const pick = await DocumentPicker.getDocumentAsync({ type: 'text/csv' });
-      if (pick.canceled) return;
-      const f = pick.assets[0];
-      const file: any = { uri: f.uri, name: f.name ?? 'subscriptions.csv', type: f.mimeType ?? 'text/csv' };
-      const res = await importApi.upload(file, false);
-      Alert.alert('Importación', JSON.stringify(res.data ?? { ok: true }));
-    } catch (e: any) {
-      Alert.alert('Error', e?.message ?? 'Fallo al importar');
-    } finally {
-      setImporting(false);
-    }
-  };
+  // dentro del componente SettingsScreen: reemplaza esta función
+const onImportCsv = async () => {
+  try {
+    setImporting(true);
+    const pick = await DocumentPicker.getDocumentAsync({ type: 'text/csv' });
+    if (pick.canceled) return;
+
+    const f = pick.assets[0];
+    const file: any = { uri: f.uri, name: f.name ?? 'subscriptions.csv', type: f.mimeType ?? 'text/csv' };
+    const res = await importApi.upload(file, false);
+
+    const s = summarizeImportResult(res.data);
+    const errLines = (s.errors || [])
+      .slice(0, 5)
+      .map((e: any, i: number) => {
+        const row = e?.row ?? e?.lineNumber ?? i + 1;
+        return `• Fila ${row}: ${e?.message ?? 'Error'}`;
+      })
+      .join('\n');
+
+    Alert.alert(
+      'Importación completada',
+      `Filas: ${s.totalRows}\nImportadas: ${s.imported}\nFallidas: ${s.failed}${
+        s.failed > 0 ? `\n\nEjemplos de error:\n${errLines}` : ''
+      }`
+    );
+  } catch (e: any) {
+    Alert.alert('Error', e?.message ?? 'Fallo al importar');
+  } finally {
+    setImporting(false);
+  }
+};
+
 
   return (
     <View style={[styles.screen, { padding: 12, gap: 12 }]}>

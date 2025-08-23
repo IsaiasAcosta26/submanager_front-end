@@ -1,17 +1,22 @@
 import axios from 'axios';
-import { BASE_URL } from '../ui/config';
+import { getBaseUrl } from '../ui/config';
 
 export const http = axios.create({
-  baseURL: BASE_URL,
   timeout: 15000,
 });
 
-// Si luego agregamos JWT, sólo descomenta aquí y no tocamos pantallas
+// JWT opcional a futuro:
 // http.interceptors.request.use(async (config) => {
-//   const token = await getAuthToken(); // TODO
+//   const token = await getAuthToken();
 //   if (token) config.headers.Authorization = `Bearer ${token}`;
 //   return config;
 // });
+
+http.interceptors.request.use(async (config) => {
+  // baseURL dinámico
+  config.baseURL = await getBaseUrl();
+  return config;
+});
 
 http.interceptors.response.use(
   (res) => res,

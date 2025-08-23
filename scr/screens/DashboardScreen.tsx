@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { SectionList, Text, View } from 'react-native';
-import { ACCOUNT_ID, DASHBOARD_DEFAULTS } from '../ui/config';
+import { DASHBOARD_DEFAULTS, getAccountId } from '../ui/config';
 import { dashboardApi } from '../api/client';
 import type { DashboardDto, DashboardUI } from '../api/models';
 import { mapDashboardToUI } from '../api/models';
@@ -25,7 +25,8 @@ export default function DashboardScreen() {
       try {
         setLoading(true);
         setErr(null);
-        const res = await dashboardApi.get(ACCOUNT_ID, DASHBOARD_DEFAULTS);
+        const accountId = await getAccountId();
+        const res = await dashboardApi.get(accountId, DASHBOARD_DEFAULTS);
         const ui = mapDashboardToUI(res.data as DashboardDto);
         setData(ui);
       } catch (e: any) {
@@ -91,7 +92,6 @@ export default function DashboardScreen() {
                 <Text style={styles.kpiValue}>${(data.summary.totalSpend).toFixed(2)}</Text>
               </Card>
             );
-
           case 'top':
             return (
               <Card>
@@ -106,7 +106,6 @@ export default function DashboardScreen() {
                 )}
               </Card>
             );
-
           case 'monthly':
             return (
               <Card>
@@ -121,9 +120,7 @@ export default function DashboardScreen() {
                 )}
               </Card>
             );
-
           case 'notifs':
-            // Preview (máx 5)
             const preview = data.notifications.slice(0, 5);
             return (
               <Card>
@@ -142,7 +139,6 @@ export default function DashboardScreen() {
                 )}
               </Card>
             );
-
           default:
             return null;
         }

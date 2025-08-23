@@ -138,7 +138,7 @@ export default function DashboardScreen() {
                   <Text style={styles.kpiLabel}>
                     Total (últimos {filters.days} días) • Notifs {filters.notificationsLimit} • Top {filters.topCategories}
                   </Text>
-                  <Text style={styles.kpiValue}>${(data.summary.totalSpend).toFixed(2)}</Text>
+                  <Text style={styles.kpiValue}>${(data.total ?? 0).toFixed(2)}</Text>
                 </Card>
               );
 
@@ -146,9 +146,8 @@ export default function DashboardScreen() {
   return (
     <Card>
       <TopCategoriesBar
-        items={data.topCategories}
-        onSelect={(item) => navigation.navigate('CategoryDetail', { category: item.category, amount: item.amount })}
-      />
+  items={data.topCategories.map(c => ({ category: c.name, amount: c.amount }))}
+/>
     </Card>
   );
             case 'monthly':

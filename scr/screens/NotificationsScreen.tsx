@@ -10,7 +10,7 @@ type NotificationItem = {
   id: number;
   title?: string;
   createdAt?: string;
-  status?: 'READ' | 'UNREAD' | string;
+  status?: 'PENDING' | 'READ' | string;
 };
 
 export default function NotificationsScreen() {
@@ -66,6 +66,16 @@ export default function NotificationsScreen() {
     }
   };
 
+  const markOne = async (id: number, status?: string) => {
+    try {
+      if (status === 'READ') return;
+      await notificationsApi.markRead(id);
+      await load();
+    } catch (e: any) {
+      Alert.alert('Error', e?.message ?? 'No se pudo marcar como leída');
+    }
+  };
+
   if (loading) return <Loader text="Cargando notificaciones…" />;
 
   if (err) {
@@ -110,14 +120,16 @@ export default function NotificationsScreen() {
             data={data}
             keyExtractor={(it, i) => String(it.id ?? i)}
             renderItem={({ item }) => (
-              <Row
-                left={
-                  <Text style={{ color: colors.text, fontWeight: item.status === 'UNREAD' ? '800' : '400' }}>
-                    {item.title ?? 'Notificación'}
-                  </Text>
-                }
-                right={item.createdAt ? new Date(item.createdAt).toLocaleDateString() : undefined}
-              />
+              <TouchableOpacity onPress={() => markOne(item.id, item.status)}>
+                <Row
+                  left={
+                    <Text style={{ color: colors.text, fontWeight: item.status === 'PENDING' ? '800' : '400' }}>
+                      {item.title ?? 'Notificación'}
+                    </Text>
+                  }
+                  right={item.createdAt ? new Date(item.createdAt).toLocaleDateString() : undefined}
+                />
+              </TouchableOpacity>
             )}
             ItemSeparatorComponent={() => <View style={{ height: 6 }} />}
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}

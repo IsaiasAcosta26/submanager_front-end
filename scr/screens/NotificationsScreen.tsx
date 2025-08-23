@@ -1,11 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { FlatList, Text, View } from 'react-native';
 import { RouteProp, useRoute } from '@react-navigation/native';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Loader, Row, styles } from '../ui/components';
 import { colors } from '../ui/theme';
 import { dashboardApi } from '../api/client';
-import { ACCOUNT_ID, DASHBOARD_DEFAULTS } from '../ui/config';
+import { getAccountId, getDashboardFilters } from '../ui/config';
 import type { DashboardDto } from '../api/models';
 import { mapDashboardToUI } from '../api/models';
 import type { RootStackParamList } from '../navigation';
@@ -19,16 +18,17 @@ export default function NotificationsScreen() {
   const initialItems = route.params?.items;
 
   const [items, setItems] = useState<NotificationItem[] | null>(initialItems ?? null);
-  const [loading, setLoading] = useState(!initialItems); // si no vinieron por params, cargamos
+  const [loading, setLoading] = useState(!initialItems);
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    if (initialItems && initialItems.length >= 0) return; // ya tenemos datos desde el Dashboard
+    if (initialItems && initialItems.length >= 0) return; // datos pasados desde el Dashboard
     (async () => {
       try {
         setLoading(true);
         setErr(null);
-        const res = await dashboardApi.get(ACCOUNT_ID, DASHBOARD_DEFAULTS);
+        const [accountId, filters] = await Promise.all([getAccountId(), getDashboardFilters()]);
+        const res = await dashboardApi.get(accountId, filters);
         const ui = mapDashboardToUI(res.data as DashboardDto);
         setItems(ui.notifications);
       } catch (e: any) {
@@ -42,6 +42,7 @@ export default function NotificationsScreen() {
   const data = useMemo(() => items ?? [], [items]);
 
   if (loading) return <Loader text="Cargando notificaciones…" />;
+
   if (err) {
     return (
       <View style={styles.center}>
@@ -50,6 +51,7 @@ export default function NotificationsScreen() {
       </View>
     );
   }
+
   if (data.length === 0) {
     return (
       <View style={styles.center}>

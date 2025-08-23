@@ -1,45 +1,70 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { FlatList, Text, View } from 'react-native';
-import { RouteProp, useRoute } from '@react-navigation/native';
-import { Loader, Row, styles } from '../ui/components';
+// src/screens/NotificationsScreen.tsx
+import React, { useCallback, useEffect, useState } from 'react';
+import { Alert, FlatList, RefreshControl, Text, TouchableOpacity, View } from 'react-native';
 import { colors } from '../ui/theme';
-import { dashboardApi } from '../api/client';
-import { getAccountId, getDashboardFilters } from '../ui/config';
-import type { DashboardDto } from '../api/models';
-import { mapDashboardToUI } from '../api/models';
-import type { RootStackParamList } from '../navigation';
+import { Card, Loader, Row, styles } from '../ui/components';
+import { getAccountId } from '../ui/config';
+import { notificationsApi } from '../api/client';
 
-export type NotificationItem = { id: string | number; title: string; createdAt?: string };
-
-type ScreenRoute = RouteProp<RootStackParamList, 'Notifications'>;
+type NotificationItem = {
+  id: number;
+  title?: string;
+  createdAt?: string;
+  status?: 'READ' | 'UNREAD' | string;
+};
 
 export default function NotificationsScreen() {
-  const route = useRoute<ScreenRoute>();
-  const initialItems = route.params?.items;
-
-  const [items, setItems] = useState<NotificationItem[] | null>(initialItems ?? null);
-  const [loading, setLoading] = useState(!initialItems);
+  const [items, setItems] = useState<NotificationItem[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (initialItems && initialItems.length >= 0) return; // datos pasados desde el Dashboard
-    (async () => {
-      try {
-        setLoading(true);
-        setErr(null);
-        const [accountId, filters] = await Promise.all([getAccountId(), getDashboardFilters()]);
-        const res = await dashboardApi.get(accountId, filters);
-        const ui = mapDashboardToUI(res.data as DashboardDto);
-        setItems(ui.notifications);
-      } catch (e: any) {
-        setErr(e?.message ?? 'Error cargando notificaciones');
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, [initialItems]);
+  const load = useCallback(async () => {
+    try {
+      setErr(null);
+      const accountId = await getAccountId();
+      const res = await notificationsApi.list(accountId, { limit: 50 });
+      setItems(res.data || []);
+    } catch (e: any) {
+      setErr(e?.message ?? 'Error cargando notificaciones');
+      setItems([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const data = useMemo(() => items ?? [], [items]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const onRefresh = async () => {
+    try {
+      setRefreshing(true);
+      await load();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const markAllRead = async () => {
+    try {
+      const accountId = await getAccountId();
+      await notificationsApi.markAllRead(accountId);
+      await load();
+    } catch (e: any) {
+      Alert.alert('Error', e?.message ?? 'No se pudo marcar todo leído');
+    }
+  };
+
+  const deleteRead = async () => {
+    try {
+      const accountId = await getAccountId();
+      await notificationsApi.deleteRead(accountId);
+      await load();
+    } catch (e: any) {
+      Alert.alert('Error', e?.message ?? 'No se pudo borrar leídas');
+    }
+  };
 
   if (loading) return <Loader text="Cargando notificaciones…" />;
 
@@ -47,33 +72,59 @@ export default function NotificationsScreen() {
     return (
       <View style={styles.center}>
         <Text style={{ color: colors.danger, fontWeight: '600', marginBottom: 8 }}>Error: {err}</Text>
-        <Text style={styles.muted}>Verifica la conexión con el backend.</Text>
+        <TouchableOpacity
+          onPress={load}
+          style={{ backgroundColor: colors.accent, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8 }}
+        >
+          <Text style={{ color: 'white', fontWeight: '700' }}>Reintentar</Text>
+        </TouchableOpacity>
       </View>
     );
   }
 
-  if (data.length === 0) {
-    return (
-      <View style={styles.center}>
-        <Text style={styles.muted}>No hay notificaciones.</Text>
-      </View>
-    );
-  }
+  const data = items ?? [];
+  const empty = data.length === 0;
 
   return (
     <View style={[styles.screen, { padding: 12 }]}>
-      <FlatList
-        data={data}
-        keyExtractor={(it, i) => String(it.id ?? i)}
-        renderItem={({ item }) => (
-          <Row
-            left={item.title ?? 'Notificación'}
-            right={item.createdAt ? new Date(item.createdAt).toLocaleDateString() : undefined}
+      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
+        <TouchableOpacity
+          onPress={markAllRead}
+          style={{ backgroundColor: colors.border, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 }}
+        >
+          <Text style={{ color: colors.text, fontWeight: '700' }}>Marcar todo leído</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={deleteRead}
+          style={{ backgroundColor: '#374151', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 }}
+        >
+          <Text style={{ color: colors.text, fontWeight: '700' }}>Borrar leídas</Text>
+        </TouchableOpacity>
+      </View>
+
+      <Card>
+        {empty ? (
+          <Text style={{ color: colors.muted }}>No hay notificaciones.</Text>
+        ) : (
+          <FlatList
+            data={data}
+            keyExtractor={(it, i) => String(it.id ?? i)}
+            renderItem={({ item }) => (
+              <Row
+                left={
+                  <Text style={{ color: colors.text, fontWeight: item.status === 'UNREAD' ? '800' : '400' }}>
+                    {item.title ?? 'Notificación'}
+                  </Text>
+                }
+                right={item.createdAt ? new Date(item.createdAt).toLocaleDateString() : undefined}
+              />
+            )}
+            ItemSeparatorComponent={() => <View style={{ height: 6 }} />}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
+            showsVerticalScrollIndicator={false}
           />
         )}
-        ItemSeparatorComponent={() => <View style={{ height: 6 }} />}
-        showsVerticalScrollIndicator={false}
-      />
+      </Card>
     </View>
   );
 }

@@ -1,102 +1,268 @@
+// src/screens/SettingsScreen.tsx
 import React, { useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, Alert, Linking } from 'react-native';
+import { Card, styles } from '../ui/components';
 import { colors, radius, space } from '../ui/theme';
-import { styles as base } from '../ui/components';
-import { getServerIp, setServerIp, getAccountId, setAccountId, getBaseUrl, DASHBOARD_DEFAULTS } from '../ui/config';
+import {
+  getServerIp,
+  setServerIp,
+  getAccountId,
+  setAccountId,
+  getDashboardFilters,
+  setDashboardFilters,
+  DASHBOARD_DEFAULTS,
+  type DashboardFilters,
+} from '../ui/config';
+import { dashboardApi, meApi, importApi } from '../api/client';
+import type { DashboardDto } from '../api/models';
+import { mapDashboardToUI } from '../api/models';
+import * as DocumentPicker from 'expo-document-picker';
 
 export default function SettingsScreen() {
   const [ip, setIp] = useState('');
-  const [accId, setAccId] = useState('');
-  const [baseUrl, setBaseUrl] = useState('');
+  const [account, setAccount] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [pinging, setPinging] = useState(false);
+  const [lastPing, setLastPing] = useState<null | { ok: boolean; msg: string }>(null);
+  const [filters, setFilters] = useState<DashboardFilters | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [settingUp, setSettingUp] = useState(false);
 
   useEffect(() => {
     (async () => {
-      const curIp = await getServerIp();
-      const curAcc = await getAccountId();
-      const url = await getBaseUrl();
+      const [curIp, curAccount, curFilters] = await Promise.all([
+        getServerIp(),
+        getAccountId(),
+        getDashboardFilters(),
+      ]);
       setIp(curIp);
-      setAccId(String(curAcc));
-      setBaseUrl(url);
+      setAccount(String(curAccount));
+      setFilters(curFilters);
     })();
   }, []);
 
-  const save = async () => {
-    if (!ip.trim()) {
-      Alert.alert('IP requerida', 'Ingresa la IP de tu PC (misma Wi-Fi que el teléfono).');
+  const onSave = async () => {
+    const idNum = Number(account);
+    if (!ip || Number.isNaN(idNum) || idNum < 1) {
+      Alert.alert('Datos inválidos', 'Revisa la IP y el Account ID (>= 1).');
       return;
     }
-    const num = Number(accId);
-    if (!Number.isFinite(num) || num <= 0) {
-      Alert.alert('Account ID inválido', 'Debe ser un número mayor que 0.');
-      return;
+    try {
+      setSaving(true);
+      await Promise.all([setServerIp(ip.trim()), setAccountId(idNum)]);
+      Alert.alert('Guardado', 'Configuración actualizada.');
+    } finally {
+      setSaving(false);
     }
-    await setServerIp(ip.trim());
-    await setAccountId(num);
-    const url = await getBaseUrl();
-    setBaseUrl(url);
-    Alert.alert('Guardado ✅', 'La configuración se aplicará en la próxima llamada.');
+  };
+
+  const onResetFilters = async () => {
+    const merged = await setDashboardFilters(DASHBOARD_DEFAULTS);
+    setFilters(merged);
+    Alert.alert('Filtros restablecidos', `Días: ${merged.days}, Notifs: ${merged.notificationsLimit}, Top: ${merged.topCategories}`);
+  };
+
+  const onPing = async () => {
+    try {
+      setPinging(true);
+      setLastPing(null);
+
+      const id = Number(account || (await getAccountId()));
+      const f = filters ?? (await getDashboardFilters());
+      const res = await dashboardApi.get(id, { ...f, notificationsLimit: 1, topCategories: 1, days: Math.max(1, f.days) });
+      mapDashboardToUI(res.data as DashboardDto);
+
+      setLastPing({ ok: true, msg: 'Conexión OK 🎉' });
+    } catch (e: any) {
+      setLastPing({ ok: false, msg: e?.message ?? 'Fallo de conexión' });
+    } finally {
+      setPinging(false);
+    }
+  };
+
+  const onSetupDemo = async () => {
+    try {
+      setSettingUp(true);
+      const id = Number(account || (await getAccountId()));
+      const f = filters ?? (await getDashboardFilters());
+      await meApi.setup(id, f);
+      Alert.alert('Listo', 'Datos de ejemplo creados para tu cuenta.');
+    } catch (e: any) {
+      Alert.alert('Error', e?.message ?? 'No se pudo crear la demo');
+    } finally {
+      setSettingUp(false);
+    }
+  };
+
+  const onDownloadSample = async () => {
+    const url = await importApi.sampleUrl();
+    Linking.openURL(url);
+  };
+
+  const onImportCsv = async () => {
+    try {
+      setImporting(true);
+      const pick = await DocumentPicker.getDocumentAsync({ type: 'text/csv' });
+      if (pick.canceled) return;
+      const f = pick.assets[0];
+      const file: any = { uri: f.uri, name: f.name ?? 'subscriptions.csv', type: f.mimeType ?? 'text/csv' };
+      const res = await importApi.upload(file, false);
+      Alert.alert('Importación', JSON.stringify(res.data ?? { ok: true }));
+    } catch (e: any) {
+      Alert.alert('Error', e?.message ?? 'Fallo al importar');
+    } finally {
+      setImporting(false);
+    }
   };
 
   return (
-    <KeyboardAvoidingView behavior={Platform.select({ ios: 'padding', android: undefined })} style={base.screen}>
-      <View style={{ padding: space.md, gap: space.md }}>
-        <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>Configuración</Text>
+    <View style={[styles.screen, { padding: 12, gap: 12 }]}>
+      <Card>
+        <Text style={{ color: colors.text, fontSize: 18, fontWeight: '800', marginBottom: 8 }}>Conexión al servidor</Text>
 
-        <View style={{
-          backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: space.md, gap: space.sm
-        }}>
-          <Text style={{ color: colors.muted }}>IP del servidor (PC)</Text>
-          <TextInput
-            placeholder="192.168.x.x"
-            placeholderTextColor={colors.muted}
-            value={ip}
-            onChangeText={setIp}
-            autoCapitalize="none"
-            autoCorrect={false}
+        <Text style={{ color: colors.muted, marginBottom: 6 }}>IP (PC que corre el backend)</Text>
+        <TextInput
+          value={ip}
+          onChangeText={setIp}
+          placeholder="192.168.1.5"
+          placeholderTextColor={colors.muted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          style={{
+            backgroundColor: '#0b1220',
+            color: colors.text,
+            borderRadius: radius.md,
+            padding: 12,
+            borderWidth: 1,
+            borderColor: colors.border,
+            marginBottom: 10,
+          }}
+        />
+
+        <Text style={{ color: colors.muted, marginBottom: 6 }}>Account ID</Text>
+        <TextInput
+          value={account}
+          onChangeText={setAccount}
+          keyboardType="number-pad"
+          placeholder="1"
+          placeholderTextColor={colors.muted}
+          style={{
+            backgroundColor: '#0b1220',
+            color: colors.text,
+            borderRadius: radius.md,
+            padding: 12,
+            borderWidth: 1,
+            borderColor: colors.border,
+            marginBottom: 16,
+          }}
+        />
+
+        <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
+          <TouchableOpacity
+            onPress={onSave}
+            disabled={saving}
             style={{
-              backgroundColor: '#0b1220',
-              color: colors.text,
+              backgroundColor: colors.accent,
+              paddingVertical: 12,
+              paddingHorizontal: 14,
               borderRadius: radius.md,
-              padding: 12,
-              borderWidth: 1,
-              borderColor: colors.border,
+              opacity: saving ? 0.7 : 1,
             }}
-          />
+          >
+            {saving ? <ActivityIndicator color="white" /> : <Text style={{ color: 'white', fontWeight: '800' }}>Guardar</Text>}
+          </TouchableOpacity>
 
-          <Text style={{ color: colors.muted, marginTop: space.sm }}>Account ID</Text>
-          <TextInput
-            placeholder="1"
-            placeholderTextColor={colors.muted}
-            keyboardType="number-pad"
-            value={accId}
-            onChangeText={setAccId}
+          <TouchableOpacity
+            onPress={onPing}
+            disabled={pinging}
             style={{
-              backgroundColor: '#0b1220',
-              color: colors.text,
+              backgroundColor: colors.border,
+              paddingVertical: 12,
+              paddingHorizontal: 14,
               borderRadius: radius.md,
-              padding: 12,
-              borderWidth: 1,
-              borderColor: colors.border,
+              opacity: pinging ? 0.7 : 1,
             }}
-          />
+          >
+            {pinging ? (
+              <ActivityIndicator color={colors.text} />
+            ) : (
+              <Text style={{ color: colors.text, fontWeight: '800' }}>Probar conexión</Text>
+            )}
+          </TouchableOpacity>
 
-          <TouchableOpacity onPress={save} style={{
-            backgroundColor: colors.accent, padding: 12, borderRadius: radius.md, alignItems: 'center', marginTop: space.md
-          }}>
-            <Text style={{ color: 'white', fontWeight: '700' }}>Guardar</Text>
+          <TouchableOpacity
+            onPress={onSetupDemo}
+            disabled={settingUp}
+            style={{
+              backgroundColor: '#374151',
+              paddingVertical: 12,
+              paddingHorizontal: 14,
+              borderRadius: radius.md,
+              opacity: settingUp ? 0.7 : 1,
+            }}
+          >
+            {settingUp ? (
+              <ActivityIndicator color={colors.text} />
+            ) : (
+              <Text style={{ color: colors.text, fontWeight: '800' }}>Cargar demo (setup)</Text>
+            )}
           </TouchableOpacity>
         </View>
+      </Card>
 
-        <View style={{
-          backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: space.md, gap: 6
-        }}>
-          <Text style={{ color: colors.muted }}>Base URL actual</Text>
-          <Text style={{ color: colors.text, fontWeight: '700' }}>{baseUrl}</Text>
-          <Text style={{ color: colors.muted, marginTop: 8 }}>
-            Parámetros por defecto del Dashboard: days={DASHBOARD_DEFAULTS.days}, notificationsLimit={DASHBOARD_DEFAULTS.notificationsLimit}, topCategories={DASHBOARD_DEFAULTS.topCategories}
-          </Text>
+      <Card>
+        <Text style={{ color: colors.text, fontSize: 18, fontWeight: '800', marginBottom: 8 }}>Importar suscripciones</Text>
+
+        <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
+          <TouchableOpacity
+            onPress={onDownloadSample}
+            style={{
+              backgroundColor: colors.border,
+              paddingVertical: 12,
+              paddingHorizontal: 14,
+              borderRadius: radius.md,
+            }}
+          >
+            <Text style={{ color: colors.text, fontWeight: '800' }}>Descargar CSV de ejemplo</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={onImportCsv}
+            disabled={importing}
+            style={{
+              backgroundColor: colors.accent,
+              paddingVertical: 12,
+              paddingHorizontal: 14,
+              borderRadius: radius.md,
+              opacity: importing ? 0.7 : 1,
+            }}
+          >
+            {importing ? <ActivityIndicator color="white" /> : <Text style={{ color: 'white', fontWeight: '800' }}>Importar CSV</Text>}
+          </TouchableOpacity>
         </View>
-      </View>
-    </KeyboardAvoidingView>
+      </Card>
+
+      <Card>
+        <Text style={{ color: colors.text, fontSize: 18, fontWeight: '800', marginBottom: 8 }}>Filtros del Dashboard</Text>
+        <Text style={{ color: colors.muted, marginBottom: 10 }}>
+          Actual: {filters ? `Días ${filters.days} • Notifs ${filters.notificationsLimit} • Top ${filters.topCategories}` : 'Cargando…'}
+        </Text>
+
+        <TouchableOpacity
+          onPress={onResetFilters}
+          style={{
+            alignSelf: 'flex-start',
+            backgroundColor: '#374151',
+            paddingVertical: 10,
+            paddingHorizontal: 14,
+            borderRadius: radius.md,
+          }}
+        >
+          <Text style={{ color: colors.text, fontWeight: '800' }}>Restablecer a predeterminados</Text>
+        </TouchableOpacity>
+      </Card>
+
+      <View style={{ height: space.lg }} />
+    </View>
   );
 }

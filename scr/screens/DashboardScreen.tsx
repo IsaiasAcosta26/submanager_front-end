@@ -143,12 +143,14 @@ export default function DashboardScreen() {
               );
 
             case 'top':
-              return (
-                <Card>
-                  <TopCategoriesBar items={data.topCategories} />
-                </Card>
-              );
-
+  return (
+    <Card>
+      <TopCategoriesBar
+        items={data.topCategories}
+        onSelect={(item) => navigation.navigate('CategoryDetail', { category: item.category, amount: item.amount })}
+      />
+    </Card>
+  );
             case 'monthly':
               return (
                 <Card>

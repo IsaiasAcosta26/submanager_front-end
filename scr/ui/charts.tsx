@@ -58,7 +58,24 @@ export function MonthlySpendChart({ series }: { series: Point[] }) {
 }
 
 /** ==================== Barras: Top categorías ==================== */
-export function TopCategoriesBar({ items, limit = 6 }: { items: Cat[]; limit?: number }) {
+/* Algunos tipos de la lib no incluyen onDataPointClick para BarChart.
+   Creamos un alias tipeado para habilitarlo sin @ts-ignore. */
+type OnBarPointArgs = { index: number; value: number; dataset: { data: number[] } };
+type BarChartWithClickProps = React.ComponentProps<typeof BarChart> & {
+  onDataPointClick?: (args: OnBarPointArgs) => void;
+};
+const ClickableBarChart =
+  BarChart as unknown as React.ComponentType<BarChartWithClickProps>;
+
+export function TopCategoriesBar({
+  items,
+  limit = 6,
+  onSelect,
+}: {
+  items: Cat[];
+  limit?: number;
+  onSelect?: (item: Cat, index: number) => void;
+}) {
   const top = useMemo(() => {
     const src = Array.isArray(items) ? [...items] : [];
     src.sort((a, b) => (b?.amount ?? 0) - (a?.amount ?? 0));
@@ -86,7 +103,7 @@ export function TopCategoriesBar({ items, limit = 6 }: { items: Cat[]; limit?: n
 
   return (
     <View style={{ borderRadius: radius.lg, overflow: 'hidden' }}>
-      <BarChart
+      <ClickableBarChart
         data={{ labels, datasets: [{ data: values }] }}
         width={width}
         height={height}
@@ -96,8 +113,14 @@ export function TopCategoriesBar({ items, limit = 6 }: { items: Cat[]; limit?: n
         withHorizontalLabels
         fromZero
         yAxisLabel="$"
-        yAxisSuffix=""          // 👈 requerido por los types de tu versión
+        yAxisSuffix=""
         style={{ borderRadius: radius.lg }}
+        onDataPointClick={({ index }) => {
+          if (typeof index === 'number' && onSelect) {
+            const item = top[index];
+            if (item) onSelect(item, index);
+          }
+        }}
       />
     </View>
   );

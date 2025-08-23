@@ -1,3 +1,4 @@
+// src/ui/components.tsx
 import React from 'react';
 import {
   ActivityIndicator,
@@ -7,78 +8,137 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { colors, radius, space } from './theme';
+import { colors, radius, shadow, space } from './theme';
 
-export function Loader({ text = 'Cargando…' }: { text?: string }) {
+// ===== Card ======================================================
+export function Card({
+  children,
+  style,
+}: {
+  children?: React.ReactNode;
+  style?: ViewStyle | ViewStyle[];
+}) {
+  return <View style={[styles.card, style]}>{children}</View>;
+}
+
+// ===== Row (izquierda/derecha) ==================================
+export function Row({
+  left,
+  right,
+}: {
+  left: React.ReactNode;
+  right?: React.ReactNode;
+}) {
   return (
-    <View style={styles.center}>
-      <ActivityIndicator color={colors.accent} />
-      <Text style={styles.muted}>{text}</Text>
+    <View style={styles.row}>
+      <Text style={{ color: colors.text }}>{left as any}</Text>
+      {right != null ? (
+        <Text style={{ color: colors.muted, marginLeft: 8 }}>{right as any}</Text>
+      ) : null}
     </View>
   );
 }
 
-export function SectionHeader(props: { title: string; actionLabel?: string; onActionPress?: () => void }) {
+// ===== Loader ====================================================
+export function Loader({ text = 'Cargando…' }: { text?: string }) {
+  return (
+    <View style={styles.center}>
+      <ActivityIndicator size="large" color={colors.accent} />
+      <Text style={{ color: colors.muted, marginTop: 8 }}>{text}</Text>
+    </View>
+  );
+}
+
+// ===== SectionHeader (título + acción opcional) ==================
+export function SectionHeader({
+  title,
+  actionLabel,
+  onActionPress,
+}: {
+  title: string;
+  actionLabel?: string;
+  onActionPress?: () => void;
+}) {
   return (
     <View style={styles.sectionHeader}>
-      <Text style={styles.sectionTitle}>{props.title}</Text>
-      {props.actionLabel ? (
-        <TouchableOpacity onPress={props.onActionPress} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-          <Text style={styles.actionLink}>{props.actionLabel}</Text>
+      <Text style={styles.sectionTitle}>{title}</Text>
+      {actionLabel && onActionPress ? (
+        <TouchableOpacity onPress={onActionPress} style={styles.headerBtn}>
+          <Text style={styles.headerBtnText}>{actionLabel}</Text>
         </TouchableOpacity>
       ) : null}
     </View>
   );
 }
 
-export function Card(props: { children: React.ReactNode; style?: ViewStyle }) {
-  return <View style={[styles.card, props.style]}>{props.children}</View>;
-}
-
-export function Row(props: { left: string; right?: string }) {
-  return (
-    <View style={styles.row}>
-      <Text style={styles.rowLeft}>{props.left}</Text>
-      {props.right ? <Text style={styles.rowRight}>{props.right}</Text> : null}
-    </View>
-  );
-}
-
-/** ============ estilos ============ */
+// ===== Estilos globales reutilizados por pantallas ===============
 export const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: space.md, paddingBottom: space.lg },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.lg, backgroundColor: colors.bg },
-  muted: { color: colors.muted, marginTop: 8 },
-  sectionHeader: {
-    paddingHorizontal: space.md,
-    marginTop: space.sm,
-    marginBottom: space.xs,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  screen: {
+    flex: 1,
+    backgroundColor: colors.bg,
   },
-  sectionTitle: { fontSize: 18, fontWeight: '700', color: colors.text },
-  actionLink: { color: colors.accentAlt, fontWeight: '600' },
+  content: {
+    padding: space.md,
+    paddingBottom: space.xl,
+    gap: space.sm,
+  },
+  center: {
+    flex: 1,
+    backgroundColor: colors.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: space.lg,
+  },
+  muted: {
+    color: colors.muted,
+  },
+  kpiLabel: {
+    color: colors.muted,
+    fontSize: 13,
+    marginBottom: 6,
+  },
+  kpiValue: {
+    color: colors.text,
+    fontSize: 28,
+    fontWeight: '800',
+  },
   card: {
     backgroundColor: colors.card,
     borderRadius: radius.lg,
-    padding: space.md,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     borderColor: colors.border,
-    gap: 8,
+    padding: space.md,
+    ...shadow.card,
   },
-  kpiLabel: { color: colors.muted },
-  kpiValue: { color: colors.text, fontSize: 20, fontWeight: '800' },
-
   row: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
-  rowLeft: { fontSize: 15, color: colors.text },
-  rowRight: { fontSize: 15, fontWeight: '700', color: colors.text },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: space.md,
+    paddingTop: space.lg,
+    paddingBottom: space.sm,
+  },
+  sectionTitle: {
+    color: colors.text,
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  headerBtn: {
+    backgroundColor: colors.accent,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radius.md,
+  },
+  headerBtnText: {
+    color: 'white',
+    fontWeight: '800',
+    fontSize: 12,
+  },
 });

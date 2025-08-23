@@ -4,11 +4,12 @@ import { DASHBOARD_DEFAULTS, getAccountId } from '../ui/config';
 import { dashboardApi } from '../api/client';
 import type { DashboardDto, DashboardUI } from '../api/models';
 import { mapDashboardToUI } from '../api/models';
-import { Card, Loader, Row, SectionHeader, styles } from '../ui/components';
+import { Card, Loader, SectionHeader, styles } from '../ui/components';
 import { colors } from '../ui/theme';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useNavigation } from '@react-navigation/native';
 import type { RootStackParamList } from '../navigation';
+import { MonthlySpendChart, TopCategoriesBar } from '../ui/charts'; // 👈 NUEVO
 
 type SectionKey = 'summary' | 'top' | 'monthly' | 'notifs';
 type SectionItem = { kind: SectionKey };
@@ -92,35 +93,23 @@ export default function DashboardScreen() {
                 <Text style={styles.kpiValue}>${(data.summary.totalSpend).toFixed(2)}</Text>
               </Card>
             );
+
           case 'top':
             return (
               <Card>
-                {data.topCategories.length === 0 ? (
-                  <Text style={styles.muted}>No hay categorías.</Text>
-                ) : (
-                  <View>
-                    {data.topCategories.map((item, idx) => (
-                      <Row key={idx} left={item.category} right={`$${item.amount.toFixed(2)}`} />
-                    ))}
-                  </View>
-                )}
+                <TopCategoriesBar items={data.topCategories} />
               </Card>
             );
+
           case 'monthly':
             return (
               <Card>
-                {data.monthlySpend.length === 0 ? (
-                  <Text style={styles.muted}>Sin series de gasto.</Text>
-                ) : (
-                  <View>
-                    {data.monthlySpend.map((item, idx) => (
-                      <Row key={idx} left={item.label} right={`$${item.amount.toFixed(2)}`} />
-                    ))}
-                  </View>
-                )}
+                <MonthlySpendChart series={data.monthlySpend} />
               </Card>
             );
+
           case 'notifs':
+            // Preview (máx 5)
             const preview = data.notifications.slice(0, 5);
             return (
               <Card>
@@ -129,16 +118,21 @@ export default function DashboardScreen() {
                 ) : (
                   <View>
                     {preview.map((n, idx) => (
-                      <Row
+                      <View
                         key={String(n.id ?? idx)}
-                        left={n.title ?? 'Notificación'}
-                        right={n.createdAt ? new Date(n.createdAt).toLocaleDateString() : undefined}
-                      />
+                        style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10, borderBottomColor: '#1f2937', borderBottomWidth: 1 }}
+                      >
+                        <Text style={{ color: colors.text }}>{n.title ?? 'Notificación'}</Text>
+                        <Text style={{ color: colors.text }}>
+                          {n.createdAt ? new Date(n.createdAt).toLocaleDateString() : ''}
+                        </Text>
+                      </View>
                     ))}
                   </View>
                 )}
               </Card>
             );
+
           default:
             return null;
         }

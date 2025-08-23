@@ -1,3 +1,4 @@
+// src/screens/DashboardScreen.tsx
 import React, { useEffect, useMemo, useState } from 'react';
 import { SectionList, Text, View, TouchableOpacity } from 'react-native';
 import { getAccountId, getDashboardFilters, setDashboardFilters, type DashboardFilters } from '../ui/config';
@@ -13,7 +14,7 @@ import { MonthlySpendChart, TopCategoriesBar } from '../ui/charts';
 import FiltersModal from '../ui/FiltersModal';
 import { SkeletonDashboard } from '../ui/skeletons';
 
-type SectionKey = 'summary' | 'top' | 'monthly' | 'notifs';
+type SectionKey = 'summary' | 'top' | 'monthly' | 'upcoming' | 'notifs';
 type SectionItem = { kind: SectionKey };
 
 export default function DashboardScreen() {
@@ -78,6 +79,8 @@ export default function DashboardScreen() {
       { key: 'summary',  title: 'Resumen',                     data: [{ kind: 'summary' }], actionLabel: 'Filtros' },
       { key: 'top',      title: 'Top categorías',              data: [{ kind: 'top' }]     },
       { key: 'monthly',  title: 'Gasto mensual',               data: [{ kind: 'monthly' }] },
+      // ➕ nueva sección para navegar a Suscripciones con filtro
+      { key: 'upcoming', title: 'Próximas renovaciones',       data: [{ kind: 'upcoming' }], actionLabel: 'Ver todas' },
       { key: 'notifs',   title: 'Notificaciones (últimas 5)',  data: [{ kind: 'notifs' }], actionLabel: 'Ver todas' },
     ];
     return s;
@@ -126,7 +129,10 @@ export default function DashboardScreen() {
                 ? () => navigation.navigate('Notifications', { items: data.notifications })
                 : section.key === 'summary'
                   ? () => setShowFilters(true)
-                  : undefined
+                  // ➕ si está en “Próximas”, abrimos Suscripciones con preset
+                  : section.key === 'upcoming'
+                    ? () => navigation.navigate('Subscriptions', { preset: 'upcoming', days: 14 })
+                    : undefined
             }
           />
         )}
@@ -143,13 +149,14 @@ export default function DashboardScreen() {
               );
 
             case 'top':
-  return (
-    <Card>
-      <TopCategoriesBar
-  items={data.topCategories.map(c => ({ category: c.name, amount: c.amount }))}
-/>
-    </Card>
-  );
+              return (
+                <Card>
+                  <TopCategoriesBar
+                    items={data.topCategories.map(c => ({ category: c.name, amount: c.amount }))}
+                  />
+                </Card>
+              );
+
             case 'monthly':
               return (
                 <Card>
@@ -157,7 +164,43 @@ export default function DashboardScreen() {
                 </Card>
               );
 
-            case 'notifs':
+            // ➕ vista corta de próximas (para que “Ver todas” tenga sentido)
+            case 'upcoming': {
+              const items = (data.upcoming ?? []).slice(0, 3);
+              return (
+                <Card>
+                  {items.length === 0 ? (
+                    <Text style={styles.muted}>No hay renovaciones cercanas.</Text>
+                  ) : (
+                    <View>
+                      {items.map((u, idx) => (
+                        <View
+                          key={String(u.id ?? idx)}
+                          style={{
+                            flexDirection: 'row',
+                            justifyContent: 'space-between',
+                            paddingVertical: 10,
+                            borderBottomColor: '#1f2937',
+                            borderBottomWidth: idx < items.length - 1 ? 1 : 0,
+                          }}
+                        >
+                          <Text style={{ color: colors.text, fontWeight: '700' }}>
+                            {u.name ?? u.provider ?? 'N/A'}
+                          </Text>
+                          <Text style={{ color: colors.text }}>
+                            {(u.currency ? u.currency + ' ' : '') + Number(u.price ?? 0).toFixed(2)}
+                            {' · '}
+                            {u.nextRenewalDate ? new Date(u.nextRenewalDate).toLocaleDateString() : ''}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </Card>
+              );
+            }
+
+            case 'notifs': {
               const preview = data.notifications.slice(0, 5);
               return (
                 <Card>
@@ -186,6 +229,7 @@ export default function DashboardScreen() {
                   )}
                 </Card>
               );
+            }
 
             default:
               return null;

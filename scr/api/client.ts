@@ -45,6 +45,7 @@ export const subscriptionsApi = {
   upcoming: (accountId: number, days = 14, status?: string) =>
     http.get(`/subscriptions/insights/${accountId}/upcoming`, { params: { days, ...(status ? { status } : {}) } }),
   suggestions: (accountId: number) => http.get(`/subscriptions/insights/${accountId}/suggestions`),
+  
 };
 
 /** --------------- DASHBOARD (ya lo tenías) --- */

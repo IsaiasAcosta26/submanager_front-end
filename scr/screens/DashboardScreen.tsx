@@ -6,15 +6,19 @@ import type { DashboardDto, DashboardUI } from '../api/models';
 import { mapDashboardToUI } from '../api/models';
 import { Card, Loader, Row, SectionHeader, styles } from '../ui/components';
 import { colors } from '../ui/theme';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useNavigation } from '@react-navigation/native';
+import type { RootStackParamList } from '../navigation';
 
 type SectionKey = 'summary' | 'top' | 'monthly' | 'notifs';
-
 type SectionItem = { kind: SectionKey };
 
 export default function DashboardScreen() {
   const [data, setData] = useState<DashboardUI | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   useEffect(() => {
     (async () => {
@@ -71,7 +75,11 @@ export default function DashboardScreen() {
         <SectionHeader
           title={section.title}
           actionLabel={section.actionLabel}
-          onActionPress={section.key === 'notifs' ? () => {/* TODO: navegar a Notificaciones */} : undefined}
+          onActionPress={
+            section.key === 'notifs'
+              ? () => navigation.navigate('Notifications', { items: data.notifications })
+              : undefined
+          }
         />
       )}
       renderItem={({ section }) => {
@@ -115,7 +123,7 @@ export default function DashboardScreen() {
             );
 
           case 'notifs':
-            // Mostramos solo un preview (máx 5)
+            // Preview (máx 5)
             const preview = data.notifications.slice(0, 5);
             return (
               <Card>

@@ -1,106 +1,179 @@
-// src/screens/SubscriptionDetailScreen.tsx
-import React, { useEffect, useState } from 'react';
-import { Alert, FlatList, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { Alert, FlatList, RefreshControl, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
-import { Card, Loader, SectionHeader, styles } from '../ui/components';
-import { colors, radius } from '../ui/theme';
 import type { RootStackParamList } from '../navigation';
-import { subscriptionsApi, paymentsApi } from '../api/client';
-import { getAccountId } from '../ui/config';
+import { Card, Loader, Row, styles } from '../ui/components';
+import { colors, radius } from '../ui/theme';
+import { subscriptionsApi, tagsApi, paymentsApi } from '../api/client';
 import type { PaymentDto, PaymentResponseDTO } from '../api/models';
-import { useLayoutEffect } from 'react';
 
 type RouteProps = RouteProp<RootStackParamList, 'SubscriptionDetail'>;
 
-type Sub = {
+type SubDto = {
   id: number;
   accountId: number;
   name: string;
   provider: string;
-  plan?: string;
-  price?: number;
-  currency?: string;
-  billingCycle?: string;
-  nextRenewalDate?: string; // ISO LocalDate
-  status?: string;
-  lastActivityDate?: string; // ISO LocalDate
-  notes?: string;
+  plan?: string | null;
+  price: number | string;
+  currency: string;
+  billingCycle: 'MONTHLY' | 'YEARLY' | 'WEEKLY';
+  nextRenewalDate?: string | null;
+  status?: 'ACTIVE' | 'PAUSED' | 'CANCELED' | string | null;
+  lastActivityDate?: string | null;
+  notes?: string | null;
   categoryId?: number | null;
   tagIds?: number[] | null;
 };
+
+type Tag = { id: number; name: string; color?: string };
+
+const money = (v?: number | string, cur?: string) => {
+  const n = typeof v === 'string' ? Number(v) : v;
+  return n != null && Number.isFinite(n) ? `${cur ?? ''} ${n.toFixed(2)}` : '—';
+};
+const fmt = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString() : '—');
 
 export default function SubscriptionDetailScreen() {
   const nav = useNavigation<any>();
   const { params } = useRoute<RouteProps>();
   const id = params?.id;
 
-  const [loading, setLoading] = useState(true);
-  const [item, setItem] = useState<Sub | null>(null);
-
-  // PAGOS
+  const [sub, setSub] = useState<SubDto | null>(null);
+  const [tags, setTags] = useState<Tag[]>([]);
   const [payments, setPayments] = useState<PaymentDto[]>([]);
-  const [paying, setPaying] = useState(false);
-
-  // helpers de formato
-  const fmtDate = (iso?: string) => (iso ? new Date(iso).toLocaleDateString() : '—');
-  const money = (v?: number | string, cur?: string) => {
-    const n = typeof v === 'string' ? Number(v) : v;
-    return n != null && Number.isFinite(n) ? `${cur ?? ''} ${n.toFixed(2)}` : '—';
-  };
-
-  const load = async () => {
-    const [d, p] = await Promise.all([subscriptionsApi.get(id), paymentsApi.list(id)]);
-    setItem(d.data);
-    setPayments(Array.isArray(p.data) ? p.data : []);
-  };
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [acting, setActing] = useState(false);
 
   useLayoutEffect(() => {
-  nav.setOptions({
-    headerLeft: () => (
-      <TouchableOpacity
-        onPress={() => nav.goBack()}
-        style={{
-          marginLeft: 8,
-          paddingHorizontal: 10,
-          paddingVertical: 6,
-          borderRadius: radius.sm,
-          backgroundColor: '#0b1220',
-          borderWidth: 1,
-          borderColor: colors.border,
-        }}
-      >
-        <Text style={{ color: colors.text, fontWeight: '800' }}>← Atrás</Text>
-      </TouchableOpacity>
-    ),
-  });
-}, [nav]);
+    nav.setOptions({
+      title: 'Detalle',
+      headerLeft: () => (
+        <TouchableOpacity
+          onPress={() => nav.goBack()}
+          style={{
+            marginLeft: 8,
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+            borderRadius: radius.sm,
+            backgroundColor: '#0b1220',
+            borderWidth: 1,
+            borderColor: colors.border,
+          }}
+        >
+          <Text style={{ color: colors.text, fontWeight: '800' }}>← Atrás</Text>
+        </TouchableOpacity>
+      ),
+      headerRight: () =>
+        sub ? (
+          <TouchableOpacity
+            onPress={() => nav.navigate('SubscriptionForm', { mode: 'edit', id: sub.id })}
+            style={{
+              marginRight: 12,
+              backgroundColor: colors.accent,
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: radius.sm,
+            }}
+          >
+            <Text style={{ color: 'white', fontWeight: '800' }}>Editar</Text>
+          </TouchableOpacity>
+        ) : null,
+    });
+  }, [nav, sub]);
 
-
-  useEffect(() => {
-    (async () => {
-      try {
-        await load();
-      } catch (e: any) {
-        Alert.alert('Error', e?.message ?? 'No se pudo cargar el detalle');
-        nav.goBack();
-      } finally {
-        setLoading(false);
-      }
-    })();
+  const load = useCallback(async () => {
+    if (!id) return;
+    try {
+      setErr(null);
+      setLoading(true);
+      const [sRes, tRes, pRes] = await Promise.all([
+        subscriptionsApi.get(id),
+        tagsApi.list().catch(() => ({ data: [] })),
+        paymentsApi.list(id).catch(() => ({ data: [] })),
+      ]);
+      setSub(sRes.data || null);
+      setTags(Array.isArray(tRes.data) ? tRes.data : []);
+      setPayments(Array.isArray(pRes.data) ? pRes.data : []);
+    } catch (e: any) {
+      setErr(e?.message ?? 'Error cargando detalle');
+      setSub(null);
+      setPayments([]);
+    } finally {
+      setLoading(false);
+    }
   }, [id]);
 
-  const onEdit = () => nav.navigate('SubscriptionForm', { mode: 'edit', id });
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const onRefresh = async () => {
+    try {
+      setRefreshing(true);
+      await load();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const tagNames = useMemo(() => {
+    const ids = sub?.tagIds || [];
+    const map = new Map(tags.map((t) => [t.id, t.name]));
+    return ids.map((id) => map.get(id)).filter(Boolean) as string[];
+  }, [sub, tags]);
+
+  const changeStatus = async (next: 'ACTIVE' | 'PAUSED' | 'CANCELED') => {
+    if (!sub) return;
+    try {
+      setActing(true);
+      await subscriptionsApi.update(sub.id, {
+        ...sub,
+        price: Number(sub.price),
+        status: next,
+      });
+      await load();
+    } catch (e: any) {
+      Alert.alert('Error', e?.message ?? 'No se pudo cambiar el estado');
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const onMockCharge = async () => {
+    if (!sub) return;
+    try {
+      setActing(true);
+      const res = await paymentsApi.mockCharge({
+        accountId: sub.accountId,
+        subscriptionId: sub.id,
+        success: true,
+      });
+      const r: PaymentResponseDTO = res.data || {};
+      await load();
+      Alert.alert(
+        r.status === 'PAID' ? 'Pago registrado' : 'Pago fallido',
+        `Monto: ${money(r.amount, r.currency)}\nPróxima: ${fmt(r.newNextRenewalDate)}`
+      );
+    } catch (e: any) {
+      Alert.alert('Error', e?.message ?? 'No se pudo simular el cobro');
+    } finally {
+      setActing(false);
+    }
+  };
 
   const onDelete = () => {
-    Alert.alert('Eliminar', '¿Eliminar esta suscripción?', [
+    if (!sub) return;
+    Alert.alert('Eliminar', `¿Eliminar "${sub.name}"?`, [
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Eliminar',
         style: 'destructive',
         onPress: async () => {
           try {
-            await subscriptionsApi.delete(id);
-            Alert.alert('Listo', 'Suscripción eliminada.');
+            await subscriptionsApi.remove(sub.id);
             nav.goBack();
           } catch (e: any) {
             Alert.alert('Error', e?.message ?? 'No se pudo eliminar');
@@ -110,69 +183,109 @@ export default function SubscriptionDetailScreen() {
     ]);
   };
 
-  const onMockPay = async () => {
-    try {
-      setPaying(true);
-      const accountId = await getAccountId();
-      // el backend rellena amount / currency si no los mandas
-      const res = await paymentsApi.mockCharge({ accountId, subscriptionId: id, success: true });
-      const r: PaymentResponseDTO = res.data;
-      await load();
-      Alert.alert(
-        'Pago registrado',
-        `Estado: ${r.status}\nMonto: ${money(r.amount, r.currency)}\nPróxima renovación: ${fmtDate(
-          r.newNextRenewalDate
-        )}`
-      );
-    } catch (e: any) {
-      Alert.alert('Error', e?.message ?? 'No se pudo registrar el pago');
-    } finally {
-      setPaying(false);
-    }
-  };
+  if (loading) return <Loader text="Cargando detalle…" />;
 
-  if (loading || !item) return <Loader text="Cargando detalle…" />;
+  if (!sub)
+    return (
+      <View style={styles.center}>
+        <Text style={{ color: colors.danger }}>{err ?? 'No encontrado'}</Text>
+      </View>
+    );
 
-  const price = money(item.price, item.currency);
+  const paused = sub.status === 'PAUSED';
+  const canceled = sub.status === 'CANCELED';
 
   return (
     <View style={[styles.screen, { padding: 12 }]}>
       <Card>
-        <Text style={{ color: colors.text, fontSize: 18, fontWeight: '800', marginBottom: 6 }}>
-          {item.name}
-        </Text>
-        <Text style={{ color: colors.muted, marginBottom: 10 }}>{item.provider}</Text>
+        <Text style={{ color: colors.text, fontSize: 18, fontWeight: '800', marginBottom: 8 }}>{sub.name}</Text>
+        <Row left={<Text>Proveedor</Text>} right={<Text>{sub.provider || '—'}</Text>} />
+        <Row left={<Text>Plan</Text>} right={<Text>{sub.plan || '—'}</Text>} />
+        <Row left={<Text>Precio</Text>} right={<Text>{money(sub.price, sub.currency)}</Text>} />
+        <Row
+          left={<Text>Ciclo</Text>}
+          right={<Text>{sub.billingCycle === 'MONTHLY' ? 'Mensual' : sub.billingCycle === 'YEARLY' ? 'Anual' : 'Semanal'}</Text>}
+        />
+        <Row left={<Text>Próxima renovación</Text>} right={<Text>{fmt(sub.nextRenewalDate)}</Text>} />
+        <Row left={<Text>Estado</Text>} right={<Text>{sub.status || '—'}</Text>} />
+        <Row left={<Text>Última actividad</Text>} right={<Text>{fmt(sub.lastActivityDate)}</Text>} />
+        <Row left={<Text>Categoría</Text>} right={<Text>{sub.categoryId ? `#${sub.categoryId}` : '—'}</Text>} />
+        <Row
+          left={<Text>Etiquetas</Text>}
+          right={<Text>{tagNames.length ? tagNames.join(', ') : '—'}</Text>}
+        />
 
-        <RowLine label="Plan" value={item.plan || '—'} />
-        <RowLine label="Precio" value={price} />
-        <RowLine label="Moneda" value={item.currency || '—'} />
-        <RowLine label="Ciclo" value={item.billingCycle || '—'} />
-        <RowLine label="Próxima renovación" value={fmtDate(item.nextRenewalDate)} />
-        <RowLine label="Estado" value={item.status || '—'} />
-        <RowLine label="Última actividad" value={fmtDate(item.lastActivityDate)} />
-        <RowLine label="Categoría ID" value={item.categoryId != null ? String(item.categoryId) : '—'} />
-        <RowLine label="Notas" value={item.notes || '—'} last />
+        {!!sub.notes && (
+          <View style={{ marginTop: 10 }}>
+            <Text style={{ color: colors.muted, marginBottom: 4 }}>Notas</Text>
+            <Text style={{ color: colors.text }}>{sub.notes}</Text>
+          </View>
+        )}
 
-        <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+        {/* Acciones */}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
           <TouchableOpacity
-            onPress={onEdit}
-            style={{
-              backgroundColor: colors.accent,
-              paddingVertical: 10,
-              paddingHorizontal: 14,
-              borderRadius: radius.md,
-            }}
+            onPress={() => nav.navigate('SubscriptionForm', { mode: 'edit', id: sub.id })}
+            style={{ backgroundColor: colors.border, paddingVertical: 10, paddingHorizontal: 12, borderRadius: radius.md }}
           >
-            <Text style={{ color: 'white', fontWeight: '800' }}>Editar</Text>
+            <Text style={{ color: colors.text, fontWeight: '800' }}>Editar</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            onPress={onDelete}
+            onPress={onMockCharge}
+            disabled={acting}
             style={{
-              backgroundColor: '#ef4444',
+              backgroundColor: colors.accent,
               paddingVertical: 10,
-              paddingHorizontal: 14,
+              paddingHorizontal: 12,
               borderRadius: radius.md,
+              opacity: acting ? 0.7 : 1,
+            }}
+          >
+            <Text style={{ color: 'white', fontWeight: '800' }}>Cobro de prueba</Text>
+          </TouchableOpacity>
+
+          {!canceled && (
+            <TouchableOpacity
+              onPress={() => changeStatus(paused ? 'ACTIVE' : 'PAUSED')}
+              disabled={acting}
+              style={{
+                backgroundColor: '#374151',
+                paddingVertical: 10,
+                paddingHorizontal: 12,
+                borderRadius: radius.md,
+                opacity: acting ? 0.7 : 1,
+              }}
+            >
+              <Text style={{ color: colors.text, fontWeight: '800' }}>{paused ? 'Reanudar' : 'Pausar'}</Text>
+            </TouchableOpacity>
+          )}
+
+          {!canceled && (
+            <TouchableOpacity
+              onPress={() => changeStatus('CANCELED')}
+              disabled={acting}
+              style={{
+                backgroundColor: '#6b7280',
+                paddingVertical: 10,
+                paddingHorizontal: 12,
+                borderRadius: radius.md,
+                opacity: acting ? 0.7 : 1,
+              }}
+            >
+              <Text style={{ color: colors.text, fontWeight: '800' }}>Cancelar</Text>
+            </TouchableOpacity>
+          )}
+
+          <TouchableOpacity
+            onPress={onDelete}
+            disabled={acting}
+            style={{
+              backgroundColor: '#EF4444',
+              paddingVertical: 10,
+              paddingHorizontal: 12,
+              borderRadius: radius.md,
+              opacity: acting ? 0.7 : 1,
             }}
           >
             <Text style={{ color: 'white', fontWeight: '800' }}>Eliminar</Text>
@@ -180,66 +293,42 @@ export default function SubscriptionDetailScreen() {
         </View>
       </Card>
 
-      {/* Pagos */}
-      <Card style={{ marginTop: 12 }}>
-        <SectionHeader
-          title="Pagos"
-          actionLabel={paying ? 'Registrando…' : 'Registrar pago'}
-          onActionPress={paying ? undefined : onMockPay}
-        />
+      {/* Historial de pagos */}
+      <View style={{ height: 12 }} />
+      <Card>
+        <Text style={{ color: colors.text, fontSize: 18, fontWeight: '800', marginBottom: 8 }}>
+          Historial de pagos
+        </Text>
 
-        {payments.length === 0 ? (
-          <Text style={{ color: colors.muted }}>Aún no hay pagos para esta suscripción.</Text>
+        {err ? (
+          <Text style={{ color: colors.danger }}>{err}</Text>
+        ) : payments.length === 0 ? (
+          <Text style={{ color: colors.muted }}>Sin pagos registrados.</Text>
         ) : (
           <FlatList
             data={payments}
             keyExtractor={(p) => String(p.id)}
-            ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
-            renderItem={({ item: p }) => (
-              <View
-                style={{
-                  paddingVertical: 8,
-                  borderBottomWidth: 1,
-                  borderBottomColor: colors.border,
-                }}
-              >
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                  <Text style={{ color: colors.text, fontWeight: '700' }}>
-                    {p.status ?? '—'} · {money(p.amount, p.currency)}
-                  </Text>
-                  <Text style={{ color: colors.muted }}>{fmtDate(p.paidAt)}</Text>
-                </View>
-                <Text style={{ color: colors.muted, marginTop: 2 }}>
-                  Periodo: {fmtDate(p.periodStart)} — {fmtDate(p.periodEnd)} ({p.billingCycle ?? '—'})
-                </Text>
-                {!!p.message && (
-                  <Text style={{ color: colors.muted, marginTop: 2 }} numberOfLines={2}>
-                    {p.message}
-                  </Text>
-                )}
-              </View>
+            renderItem={({ item }) => (
+              <Row
+                left={
+                  <View>
+                    <Text style={{ color: colors.text, fontWeight: '700' }}>
+                      {item.status === 'PAID' ? 'Pagado' : 'Fallido'} • {fmt(item.paidAt)}
+                    </Text>
+                    <Text style={{ color: colors.muted, fontSize: 12 }}>
+                      {item.periodStart ? fmt(item.periodStart) : '—'} → {item.periodEnd ? fmt(item.periodEnd) : '—'}
+                    </Text>
+                  </View>
+                }
+                right={<Text style={{ color: colors.text }}>{money(item.amount, item.currency)}</Text>}
+              />
             )}
+            ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
             showsVerticalScrollIndicator={false}
           />
         )}
       </Card>
-    </View>
-  );
-}
-
-function RowLine({ label, value, last = false }: { label: string; value: string; last?: boolean }) {
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        paddingVertical: 10,
-        borderBottomWidth: last ? 0 : 1,
-        borderBottomColor: colors.border,
-      }}
-    >
-      <Text style={{ color: colors.muted }}>{label}</Text>
-      <Text style={{ color: colors.text, marginLeft: 8 }}>{value}</Text>
     </View>
   );
 }

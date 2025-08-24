@@ -195,18 +195,17 @@ export function normalizePage<T>(raw: any): PageUI<T> {
   return { content: [], number: 0, size: 0, totalPages: 0, totalElements: 0, first: true, last: true };
 }
 
-// ======== Payments (tipos simples para UI) ======================
 export type PaymentDto = {
   id: number;
-  accountId?: number;
-  subscriptionId?: number;
-  status?: 'PAID' | 'FAILED' | 'PENDING' | string;
-  amount?: number | string;
-  currency?: string;
-  paidAt?: string;       // ISO LocalDateTime
-  periodStart?: string;  // ISO LocalDate
-  periodEnd?: string;    // ISO LocalDate
-  billingCycle?: string;
+  accountId: number;
+  subscriptionId: number;
+  status: 'PAID' | 'FAILED';
+  amount: number | string;
+  currency: string;
+  paidAt?: string;        // ISO date-time
+  periodStart?: string;   // ISO date
+  periodEnd?: string;     // ISO date
+  billingCycle?: 'MONTHLY' | 'YEARLY' | 'WEEKLY';
   provider?: string;
   providerRef?: string;
   message?: string;
@@ -214,12 +213,13 @@ export type PaymentDto = {
 
 export type PaymentResponseDTO = {
   paymentId: number;
-  status: 'PAID' | 'FAILED' | 'PENDING' | string;
-  amount?: number | string;
-  currency?: string;
-  paidAt?: string; // ISO
+  status: 'PAID' | 'FAILED';
+  amount: number | string;
+  currency: string;
+  paidAt?: string;
   subscriptionId: number;
-  oldNextRenewalDate?: string; // ISO LocalDate
-  newNextRenewalDate?: string; // ISO LocalDate
+  oldNextRenewalDate?: string;
+  newNextRenewalDate?: string;
   message?: string;
 };
+

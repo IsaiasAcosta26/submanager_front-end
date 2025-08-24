@@ -41,7 +41,7 @@ export const subscriptionsApi = {
   get: (id: number) => http.get(`/subscriptions/${id}`),
   create: (payload: any) => http.post('/subscriptions', payload),
   update: (id: number, payload: any) => http.put(`/subscriptions/${id}`, payload),
-  delete: (id: number) => http.delete(`/subscriptions/${id}`),
+  remove: (id: number) => http.delete(`/subscriptions/${id}`),
 
   monthlyTotal: (accountId: number) => http.get(`/subscriptions/insights/${accountId}/monthly-total`),
   upcoming: (accountId: number, days = 14, status?: string) =>
@@ -56,9 +56,9 @@ export const paymentsApi = {
     accountId: number;
     subscriptionId: number;
     success?: boolean;
-    amount?: number;
+    amount?: number | string;
     currency?: string;
-    paidAt?: string;
+    paidAt?: string;     // ISO opcional
     provider?: string;
     providerRef?: string;
   }) => http.post('/payments/mock/charge', payload),
@@ -74,9 +74,21 @@ export const dashboardApi = {
 /** ---------------- CATEGORIES --------------- */
 export const categoriesApi = {
   list: () => http.get('/categories'),
+  get: (id: number) => http.get(`/categories/${id}`),
   create: (payload: { name: string; color?: string | null; description?: string | null }) =>
     http.post('/categories', payload),
   update: (id: number, payload: { name: string; color?: string | null; description?: string | null }) =>
     http.put(`/categories/${id}`, payload),
   remove: (id: number) => http.delete(`/categories/${id}`),
+};
+
+/** ---------------- TAGS ---------------- */
+export const tagsApi = {
+  list: () => http.get('/tags'),
+  get: (id: number) => http.get(`/tags/${id}`),
+  create: (payload: { name: string; color?: string | null }) =>
+    http.post('/tags', payload),
+  update: (id: number, payload: { name: string; color?: string | null }) =>
+    http.put(`/tags/${id}`, payload),
+  remove: (id: number) => http.delete(`/tags/${id}`),
 };

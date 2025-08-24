@@ -11,6 +11,8 @@ import { colors } from '../ui/theme';
 import { Text, View } from 'react-native';
 import { useUnreadCount } from '../ui/hooks';
 import CategoriesScreen from '../screens/CategoriesScreen';
+import TagsScreen from '../screens/TagsScreen';
+
 
 
 export type RootStackParamList = {
@@ -21,7 +23,8 @@ export type RootStackParamList = {
   Subscriptions: { preset?: 'upcoming'; days?: number } | undefined;
   SubscriptionDetail: { id: number };                // ya lo tienes
   SubscriptionForm: { mode: 'create' } | { mode: 'edit'; id: number };
-  Categories: undefined;                              // ← NUEVO
+  Categories: undefined; 
+  Tags: undefined;  
 };
 
 const Tab = createBottomTabNavigator<RootStackParamList>();
@@ -68,11 +71,8 @@ export default function AppNavigator() {
         }}
       >
 
-        <Tab.Screen
-  name="Categories"
-  component={CategoriesScreen}
-  options={{ title: 'Categorías', tabBarLabel: 'Categorías', tabBarIcon: () => <Text>🏷️</Text> }}
-/>
+        
+
 
 
         <Tab.Screen
@@ -84,6 +84,16 @@ export default function AppNavigator() {
   name="SubscriptionForm"
   component={require('../screens/SubscriptionFormScreen').default}
   options={{ title: 'Suscripción', tabBarButton: () => null }}
+/>
+<Tab.Screen
+  name="Categories"
+  component={CategoriesScreen}
+  options={{ title: 'Categorías', tabBarLabel: 'Categorías', tabBarIcon: () => <Text>🏷️</Text> }}
+/>
+<Tab.Screen
+  name="Tags"
+  component={TagsScreen}
+  options={{ title: 'Etiquetas', tabBarLabel: 'Tags', tabBarIcon: () => <Text>🏷️</Text> }}
 />
 
         <Tab.Screen

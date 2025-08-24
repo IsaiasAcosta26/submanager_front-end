@@ -31,10 +31,8 @@ export function Row({
 }) {
   return (
     <View style={styles.row}>
-      <Text style={{ color: colors.text }}>{left as any}</Text>
-      {right != null ? (
-        <Text style={{ color: colors.muted, marginLeft: 8 }}>{right as any}</Text>
-      ) : null}
+      <View style={{ flex: 1 }}>{left}</View>
+      {right != null ? <View>{right}</View> : null}
     </View>
   );
 }

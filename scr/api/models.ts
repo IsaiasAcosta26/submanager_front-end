@@ -140,3 +140,57 @@ export function summarizeImportResult(raw: any): ImportSubscriptionsResultDto {
 
   return { totalRows, imported, failed, errors };
 }
+
+/* =========================================================
+   ⬇️ NUEVO: normalizador de paginación para tu PageResponse
+   - Soporta:
+     a) Spring Page: { content, number, size, totalPages, totalElements, first?, last? }
+     b) Tu PageResponse: { items, total, page, size }
+     c) Array simple: T[]
+   ========================================================= */
+
+export type PageUI<T> = {
+  content: T[];
+  number: number;
+  size: number;
+  totalPages: number;
+  totalElements: number;
+  first: boolean;
+  last: boolean;
+};
+
+export function normalizePage<T>(raw: any): PageUI<T> {
+  // a) Spring Page
+  if (raw && Array.isArray(raw.content)) {
+    const number = Number(raw.number ?? 0);
+    const size = Number(raw.size ?? raw.content.length ?? 0);
+    const totalElements = Number(raw.totalElements ?? raw.content.length ?? 0);
+    const totalPages = Number(
+      raw.totalPages ?? (size > 0 ? Math.ceil(totalElements / size) : 1)
+    );
+    const first = Boolean(raw.first ?? number === 0);
+    const last = Boolean(raw.last ?? number + 1 >= totalPages);
+    return { content: raw.content, number, size, totalPages, totalElements, first, last };
+  }
+
+  // b) Tu PageResponse
+  if (raw && Array.isArray(raw.items)) {
+    const number = Number(raw.page ?? 0);
+    const size = Number(raw.size ?? raw.items.length ?? 0);
+    const totalElements = Number(raw.total ?? raw.items.length ?? 0);
+    const totalPages = size > 0 ? Math.ceil(totalElements / size) : 1;
+    const first = number === 0;
+    const last = number + 1 >= totalPages;
+    return { content: raw.items, number, size, totalPages, totalElements, first, last };
+  }
+
+  // c) Array simple (sin paginar)
+  if (Array.isArray(raw)) {
+    const content = raw as T[];
+    const size = content.length;
+    return { content, number: 0, size, totalPages: 1, totalElements: size, first: true, last: true };
+  }
+
+  // fallback vacío
+  return { content: [], number: 0, size: 0, totalPages: 0, totalElements: 0, first: true, last: true };
+}

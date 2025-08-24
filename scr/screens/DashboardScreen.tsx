@@ -6,7 +6,7 @@ import { dashboardApi } from '../api/client';
 import type { DashboardDto, DashboardUI } from '../api/models';
 import { mapDashboardToUI } from '../api/models';
 import { Card, Loader, SectionHeader, styles } from '../ui/components';
-import { colors } from '../ui/theme';
+import { colors, radius } from '../ui/theme'; // ← añade radius (nuevo)
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useNavigation } from '@react-navigation/native';
 import type { RootStackParamList } from '../navigation';
@@ -131,7 +131,7 @@ export default function DashboardScreen() {
                   ? () => setShowFilters(true)
                   // ➕ si está en “Próximas”, abrimos Suscripciones con preset
                   : section.key === 'upcoming'
-                    ? () => navigation.navigate('Subscriptions', { preset: 'upcoming', days: 14 })
+                    ? () => navigation.navigate('Subscriptions', { preset: 'upcoming', days: 14 } as any)
                     : undefined
             }
           />
@@ -154,6 +154,25 @@ export default function DashboardScreen() {
                   <TopCategoriesBar
                     items={data.topCategories.map(c => ({ category: c.name, amount: c.amount }))}
                   />
+                  {/* ➕ Chips para navegar al detalle por categoría (ADITIVO, no reemplaza nada) */}
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                    {data.topCategories.map((c) => (
+                      <TouchableOpacity
+                        key={c.name}
+                        onPress={() => navigation.navigate('CategoryDetail', { category: c.name, amount: c.amount })}
+                        style={{
+                          backgroundColor: '#0b1220',
+                          borderWidth: 1,
+                          borderColor: colors.border,
+                          paddingVertical: 6,
+                          paddingHorizontal: 10,
+                          borderRadius: radius.md,
+                        }}
+                      >
+                        <Text style={{ color: colors.text, fontWeight: '700' }}>{c.name}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
                 </Card>
               );
 

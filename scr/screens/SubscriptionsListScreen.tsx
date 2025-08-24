@@ -1,4 +1,3 @@
-// src/screens/SubscriptionsListScreen.tsx
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, RefreshControl, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Card, Loader, Row, styles } from '../ui/components';
@@ -7,8 +6,8 @@ import { getAccountId } from '../ui/config';
 import { subscriptionsApi } from '../api/client';
 import { useRoute, RouteProp } from '@react-navigation/native';
 import type { RootStackParamList } from '../navigation';
-// ➕ persistencia del preset
 import { getSubscriptionsPreset, setSubscriptionsPreset } from '../ui/prefs';
+import { normalizePage, type PageUI } from '../api/models';
 
 type Sub = {
   id: number;
@@ -18,16 +17,6 @@ type Sub = {
   currency?: string;
   nextRenewalDate?: string;
   status?: string;
-};
-
-type Page<T> = {
-  content: T[];
-  number: number;
-  size: number;
-  totalPages: number;
-  totalElements: number;
-  last?: boolean;
-  first?: boolean;
 };
 
 // util para YYYY-MM-DD sin problemas de zona horaria
@@ -43,37 +32,50 @@ export default function SubscriptionsListScreen() {
   const routePreset = route.params?.preset;
   const routeDays = route.params?.days ?? undefined;
 
-  const [preset, setPreset] = useState<typeof routePreset>(undefined);
+  const [preset, setPreset] = useState<typeof routePreset>(undefined); // undefined | 'upcoming'
   const [days, setDays] = useState<number>(routeDays ?? 14);
 
   const [query, setQuery] = useState('');
-  const [page, setPage] = useState<Page<Sub> | null>(null);
+  const [page, setPage] = useState<PageUI<Sub> | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [fetchingMore, setFetchingMore] = useState(false);
 
-  // carga inicial: preferimos parámetros de ruta; si no hay, usamos lo persistido
+  // === CARGA INICIAL ===
   useEffect(() => {
     (async () => {
-      const stored = await getSubscriptionsPreset(); // { preset?: 'upcoming', days?: number } | null
-      const effectivePreset = routePreset ?? stored?.preset;
-      const effectiveDays = routeDays ?? stored?.days ?? 14;
-      setPreset(effectivePreset);
-      setDays(effectiveDays);
-      await load(true, { preset: effectivePreset, days: effectiveDays });
+      // 1) route → manda
+      if (routePreset) {
+        setPreset(routePreset);
+        setDays(routeDays ?? 14);
+        await setSubscriptionsPreset({ preset: routePreset, days: routeDays ?? 14 } as any);
+        await load(true, { preset: routePreset, days: routeDays ?? 14 });
+        return;
+      }
+      // 2) prefs → si hay, restaurar
+      const saved = await getSubscriptionsPreset();
+      if (saved?.preset === 'upcoming') {
+        setPreset('upcoming');
+        setDays(Number(saved.days ?? 14));
+        await load(true, { preset: 'upcoming', days: Number(saved.days ?? 14) });
+        return;
+      }
+      // 3) default → sin preset
+      setPreset(undefined);
+      await load(true, { preset: undefined });
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // carga (acepta override para usar valores antes de que setState surta efecto)
+  // === FETCH ===
   const load = useCallback(
     async (reset = true, override?: { preset?: 'upcoming'; days?: number }) => {
       try {
         setErr(null);
         if (reset) setLoading(true);
         const accountId = await getAccountId();
-        const p = reset ? 0 : (page?.number ?? 0) + 1;
+        const p = reset ? 0 : ((page?.number ?? 0) + 1);
 
         const effPreset = override?.preset ?? preset;
         const effDays = override?.days ?? days;
@@ -96,13 +98,15 @@ export default function SubscriptionsListScreen() {
         }
 
         const res = await subscriptionsApi.search(params);
-        const data: Page<Sub> = res.data;
+        const data = normalizePage<Sub>(res.data);
         setPage((prev) =>
-          reset || !prev ? data : { ...data, content: [...(prev.content || []), ...data.content] }
+          reset || !prev
+            ? data
+            : { ...data, content: [...(prev.content || []), ...data.content], number: data.number }
         );
       } catch (e: any) {
         setErr(e?.message ?? 'Error cargando suscripciones');
-        setPage({ content: [], number: 0, size: 10, totalPages: 0, totalElements: 0 });
+        setPage({ content: [], number: 0, size: 10, totalPages: 0, totalElements: 0, first: true, last: true });
       } finally {
         if (reset) setLoading(false);
       }
@@ -129,26 +133,29 @@ export default function SubscriptionsListScreen() {
     }
   };
 
-  const items = useMemo(() => page?.content ?? [], [page]);
-
-  const onPickDays = async (d: number) => {
-    setDays(d);
-    if (preset !== 'upcoming') setPreset('upcoming');
-    await setSubscriptionsPreset({ preset: 'upcoming', days: d });
-    await load(true, { preset: 'upcoming', days: d });
-  };
-
-  const onClearPreset = async () => {
+  // === CONTROLES DE PRESET ===
+  const activateAll = async () => {
     setPreset(undefined);
-    await setSubscriptionsPreset(null);
+    await setSubscriptionsPreset(null as any);
     await load(true, { preset: undefined });
   };
+
+  const activateUpcoming = async (d?: number) => {
+    const newDays = Number(d ?? days ?? 14);
+    setPreset('upcoming');
+    setDays(newDays);
+    await setSubscriptionsPreset({ preset: 'upcoming', days: newDays } as any);
+    await load(true, { preset: 'upcoming', days: newDays });
+  };
+
+  const items = useMemo(() => page?.content ?? [], [page]);
 
   if (loading && !page) return <Loader text="Cargando suscripciones…" />;
 
   return (
     <View style={[styles.screen, { padding: 12 }]}>
       <Card>
+        {/* BUSCADOR */}
         <TextInput
           placeholder="Buscar por nombre…"
           placeholderTextColor={colors.muted}
@@ -166,7 +173,40 @@ export default function SubscriptionsListScreen() {
           }}
         />
 
-        {/* Aviso y chips cuando el preset 'upcoming' está activo */}
+        {/* TOGGLE: Todos | Próximos */}
+        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+          <TouchableOpacity
+            onPress={activateAll}
+            style={{
+              paddingHorizontal: 14,
+              paddingVertical: 8,
+              borderRadius: 999,
+              borderWidth: 1,
+              borderColor: preset ? colors.border : colors.accent,
+              backgroundColor: preset ? 'transparent' : colors.accent,
+            }}
+          >
+            <Text style={{ color: preset ? colors.text : 'white', fontWeight: '700' }}>Todos</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => activateUpcoming()}
+            style={{
+              paddingHorizontal: 14,
+              paddingVertical: 8,
+              borderRadius: 999,
+              borderWidth: 1,
+              borderColor: preset === 'upcoming' ? colors.accent : colors.border,
+              backgroundColor: preset === 'upcoming' ? colors.accent : 'transparent',
+            }}
+          >
+            <Text style={{ color: preset === 'upcoming' ? 'white' : colors.text, fontWeight: '700' }}>
+              Próximos
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Chips de días cuando preset=upcoming */}
         {preset === 'upcoming' && (
           <View
             style={{
@@ -188,7 +228,7 @@ export default function SubscriptionsListScreen() {
                 return (
                   <TouchableOpacity
                     key={d}
-                    onPress={() => onPickDays(d)}
+                    onPress={() => activateUpcoming(d)}
                     style={{
                       paddingHorizontal: 12,
                       paddingVertical: 8,
@@ -204,22 +244,10 @@ export default function SubscriptionsListScreen() {
                 );
               })}
             </View>
-
-            <TouchableOpacity
-              onPress={onClearPreset}
-              style={{
-                backgroundColor: colors.accent,
-                paddingHorizontal: 12,
-                paddingVertical: 8,
-                borderRadius: 8,
-                alignSelf: 'flex-start',
-              }}
-            >
-              <Text style={{ color: 'white', fontWeight: '700' }}>Quitar filtro</Text>
-            </TouchableOpacity>
           </View>
         )}
 
+        {/* LISTA / ERRORES */}
         {err ? (
           <View>
             <Text style={{ color: colors.danger, marginBottom: 8 }}>{err}</Text>
@@ -237,8 +265,7 @@ export default function SubscriptionsListScreen() {
             data={items}
             keyExtractor={(it) => String(it.id)}
             renderItem={({ item }) => {
-              const price =
-                item.price != null ? `${item.currency ?? ''} ${Number(item.price).toFixed(2)}` : '';
+              const price = item.price != null ? `${item.currency ?? ''} ${Number(item.price).toFixed(2)}` : '';
               const next = item.nextRenewalDate ? new Date(item.nextRenewalDate).toLocaleDateString() : '—';
               return (
                 <Row

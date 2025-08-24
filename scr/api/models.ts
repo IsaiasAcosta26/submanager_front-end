@@ -194,3 +194,32 @@ export function normalizePage<T>(raw: any): PageUI<T> {
   // fallback vacío
   return { content: [], number: 0, size: 0, totalPages: 0, totalElements: 0, first: true, last: true };
 }
+
+// ======== Payments (tipos simples para UI) ======================
+export type PaymentDto = {
+  id: number;
+  accountId?: number;
+  subscriptionId?: number;
+  status?: 'PAID' | 'FAILED' | 'PENDING' | string;
+  amount?: number | string;
+  currency?: string;
+  paidAt?: string;       // ISO LocalDateTime
+  periodStart?: string;  // ISO LocalDate
+  periodEnd?: string;    // ISO LocalDate
+  billingCycle?: string;
+  provider?: string;
+  providerRef?: string;
+  message?: string;
+};
+
+export type PaymentResponseDTO = {
+  paymentId: number;
+  status: 'PAID' | 'FAILED' | 'PENDING' | string;
+  amount?: number | string;
+  currency?: string;
+  paidAt?: string; // ISO
+  subscriptionId: number;
+  oldNextRenewalDate?: string; // ISO LocalDate
+  newNextRenewalDate?: string; // ISO LocalDate
+  message?: string;
+};

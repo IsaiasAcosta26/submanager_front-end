@@ -1,13 +1,17 @@
+// src/screens/SubscriptionsListScreen.tsx
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, RefreshControl, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Card, Loader, Row, styles } from '../ui/components';
 import { colors, radius } from '../ui/theme';
 import { getAccountId } from '../ui/config';
 import { subscriptionsApi } from '../api/client';
-import { useRoute, RouteProp } from '@react-navigation/native';
+import { useRoute, RouteProp, useNavigation } from '@react-navigation/native';
 import type { RootStackParamList } from '../navigation';
 import { getSubscriptionsPreset, setSubscriptionsPreset } from '../ui/prefs';
 import { normalizePage, type PageUI } from '../api/models';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+
+type Nav = BottomTabNavigationProp<RootStackParamList, 'Subscriptions'>;
 
 type Sub = {
   id: number;
@@ -29,6 +33,7 @@ const fmtDate = (d: Date) => {
 
 export default function SubscriptionsListScreen() {
   const route = useRoute<RouteProp<RootStackParamList, 'Subscriptions'>>();
+  const nav = useNavigation<Nav>();
   const routePreset = route.params?.preset;
   const routeDays = route.params?.days ?? undefined;
 
@@ -42,10 +47,35 @@ export default function SubscriptionsListScreen() {
   const [err, setErr] = useState<string | null>(null);
   const [fetchingMore, setFetchingMore] = useState(false);
 
+  // Botón "Nueva" en header
+  useEffect(() => {
+    nav.setOptions({
+      headerRight: () => (
+        <TouchableOpacity
+          onPress={() => nav.navigate('SubscriptionForm', { mode: 'create' })}
+          style={{
+            marginRight: 12,
+            backgroundColor: colors.accent,
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+            borderRadius: radius.sm,
+          }}
+        >
+          <Text style={{ color: 'white', fontWeight: '800' }}>Nueva</Text>
+        </TouchableOpacity>
+      ),
+    });
+  }, [nav]);
+
+  // Al volver a esta pantalla, refrescar
+  useEffect(() => {
+    const unsub = nav.addListener('focus', () => load(true));
+    return unsub;
+  }, [nav, /* deps de load */]);
+
   // === CARGA INICIAL ===
   useEffect(() => {
     (async () => {
-      // 1) route → manda
       if (routePreset) {
         setPreset(routePreset);
         setDays(routeDays ?? 14);
@@ -53,7 +83,6 @@ export default function SubscriptionsListScreen() {
         await load(true, { preset: routePreset, days: routeDays ?? 14 });
         return;
       }
-      // 2) prefs → si hay, restaurar
       const saved = await getSubscriptionsPreset();
       if (saved?.preset === 'upcoming') {
         setPreset('upcoming');
@@ -61,7 +90,6 @@ export default function SubscriptionsListScreen() {
         await load(true, { preset: 'upcoming', days: Number(saved.days ?? 14) });
         return;
       }
-      // 3) default → sin preset
       setPreset(undefined);
       await load(true, { preset: undefined });
     })();
@@ -268,20 +296,22 @@ export default function SubscriptionsListScreen() {
               const price = item.price != null ? `${item.currency ?? ''} ${Number(item.price).toFixed(2)}` : '';
               const next = item.nextRenewalDate ? new Date(item.nextRenewalDate).toLocaleDateString() : '—';
               return (
-                <Row
-                  left={
-                    <View>
-                      <Text style={{ color: colors.text, fontWeight: '700' }}>{item.name ?? '—'}</Text>
-                      <Text style={{ color: colors.muted, fontSize: 12 }}>{item.provider ?? ''}</Text>
-                    </View>
-                  }
-                  right={
-                    <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={{ color: colors.text }}>{price}</Text>
-                      <Text style={{ color: colors.muted, fontSize: 12 }}>{next}</Text>
-                    </View>
-                  }
-                />
+                <TouchableOpacity onPress={() => nav.navigate('SubscriptionDetail', { id: item.id })}>
+                  <Row
+                    left={
+                      <View>
+                        <Text style={{ color: colors.text, fontWeight: '700' }}>{item.name ?? '—'}</Text>
+                        <Text style={{ color: colors.muted, fontSize: 12 }}>{item.provider ?? ''}</Text>
+                      </View>
+                    }
+                    right={
+                      <View style={{ alignItems: 'flex-end' }}>
+                        <Text style={{ color: colors.text }}>{price}</Text>
+                        <Text style={{ color: colors.muted, fontSize: 12 }}>{next}</Text>
+                      </View>
+                    }
+                  />
+                </TouchableOpacity>
               );
             }}
             ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
@@ -297,6 +327,28 @@ export default function SubscriptionsListScreen() {
           />
         )}
       </Card>
+
+      {/* FAB Nueva */}
+      <TouchableOpacity
+        onPress={() => nav.navigate('SubscriptionForm', { mode: 'create' })}
+        style={{
+          position: 'absolute',
+          right: 18,
+          bottom: 18,
+          backgroundColor: colors.accent,
+          width: 56,
+          height: 56,
+          borderRadius: 28,
+          alignItems: 'center',
+          justifyContent: 'center',
+          shadowColor: '#000',
+          shadowOpacity: 0.3,
+          shadowRadius: 4,
+          elevation: 4,
+        }}
+      >
+        <Text style={{ color: 'white', fontSize: 28, lineHeight: 28, fontWeight: '800' }}>＋</Text>
+      </TouchableOpacity>
     </View>
   );
 }

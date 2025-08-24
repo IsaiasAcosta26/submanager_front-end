@@ -10,14 +10,18 @@ import SubscriptionsListScreen from '../screens/SubscriptionsListScreen';
 import { colors } from '../ui/theme';
 import { Text, View } from 'react-native';
 import { useUnreadCount } from '../ui/hooks';
+import CategoriesScreen from '../screens/CategoriesScreen';
+
 
 export type RootStackParamList = {
   Dashboard: undefined;
   Notifications: { items?: any[] } | undefined;
   Settings: undefined;
   CategoryDetail: { category: string; amount: number };
-  // parámetros opcionales para abrir Suscripciones con un preset
   Subscriptions: { preset?: 'upcoming'; days?: number } | undefined;
+  SubscriptionDetail: { id: number };                // ya lo tienes
+  SubscriptionForm: { mode: 'create' } | { mode: 'edit'; id: number };
+  Categories: undefined;                              // ← NUEVO
 };
 
 const Tab = createBottomTabNavigator<RootStackParamList>();
@@ -63,6 +67,25 @@ export default function AppNavigator() {
           sceneStyle: { backgroundColor: colors.bg } as any,
         }}
       >
+
+        <Tab.Screen
+  name="Categories"
+  component={CategoriesScreen}
+  options={{ title: 'Categorías', tabBarLabel: 'Categorías', tabBarIcon: () => <Text>🏷️</Text> }}
+/>
+
+
+        <Tab.Screen
+  name="SubscriptionDetail"
+  component={require('../screens/SubscriptionDetailScreen').default}
+  options={{ title: 'Suscripción', tabBarButton: () => null }}
+/>
+<Tab.Screen
+  name="SubscriptionForm"
+  component={require('../screens/SubscriptionFormScreen').default}
+  options={{ title: 'Suscripción', tabBarButton: () => null }}
+/>
+
         <Tab.Screen
           name="Dashboard"
           component={DashboardScreen}

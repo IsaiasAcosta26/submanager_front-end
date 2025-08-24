@@ -1,4 +1,3 @@
-// src/api/client.ts
 import { http } from './http';
 import { getServerIp } from '../ui/config';
 
@@ -10,15 +9,13 @@ export const meApi = {
 
 /** ---------------- IMPORT -------------------- */
 export const importApi = {
-  // URL absoluta al CSV de ejemplo
   sampleUrl: async () => {
     const ip = await getServerIp();
     return `http://${ip}:8080/api/v1/import/subscriptions/sample`;
   },
-  // Subir CSV (multipart/form-data)
   upload: (file: { uri: string; name: string; type: string }, dryRun = false) => {
     const form = new FormData();
-    // @ts-ignore - RN FormData permite {uri,name,type}
+    // @ts-ignore RN FormData permite {uri,name,type}
     form.append('file', file as any);
     return http.post('/import/subscriptions', form, {
       params: { dryRun },
@@ -41,15 +38,45 @@ export const notificationsApi = {
 /** ---------------- SUBSCRIPTIONS ------------- */
 export const subscriptionsApi = {
   search: (params: Record<string, any>) => http.get('/subscriptions', { params }),
+  get: (id: number) => http.get(`/subscriptions/${id}`),
+  create: (payload: any) => http.post('/subscriptions', payload),
+  update: (id: number, payload: any) => http.put(`/subscriptions/${id}`, payload),
+  delete: (id: number) => http.delete(`/subscriptions/${id}`),
+
   monthlyTotal: (accountId: number) => http.get(`/subscriptions/insights/${accountId}/monthly-total`),
   upcoming: (accountId: number, days = 14, status?: string) =>
     http.get(`/subscriptions/insights/${accountId}/upcoming`, { params: { days, ...(status ? { status } : {}) } }),
   suggestions: (accountId: number) => http.get(`/subscriptions/insights/${accountId}/suggestions`),
-  
 };
 
-/** --------------- DASHBOARD (ya lo tenías) --- */
+/** ---------------- PAYMENTS ------------------ */
+export const paymentsApi = {
+  list: (subscriptionId: number) => http.get('/payments', { params: { subscriptionId } }),
+  mockCharge: (payload: {
+    accountId: number;
+    subscriptionId: number;
+    success?: boolean;
+    amount?: number;
+    currency?: string;
+    paidAt?: string;
+    provider?: string;
+    providerRef?: string;
+  }) => http.post('/payments/mock/charge', payload),
+};
+
+
+/** --------------- DASHBOARD ------------------ */
 export const dashboardApi = {
   get: (accountId: number, params: { days?: number; notificationsLimit?: number; topCategories?: number } = {}) =>
     http.get(`/dashboard/${accountId}`, { params }),
+};
+
+/** ---------------- CATEGORIES --------------- */
+export const categoriesApi = {
+  list: () => http.get('/categories'),
+  create: (payload: { name: string; color?: string | null; description?: string | null }) =>
+    http.post('/categories', payload),
+  update: (id: number, payload: { name: string; color?: string | null; description?: string | null }) =>
+    http.put(`/categories/${id}`, payload),
+  remove: (id: number) => http.delete(`/categories/${id}`),
 };

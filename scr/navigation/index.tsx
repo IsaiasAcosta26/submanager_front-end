@@ -16,7 +16,7 @@ export type RootStackParamList = {
   Notifications: { items?: any[] } | undefined;
   Settings: undefined;
   CategoryDetail: { category: string; amount: number };
-  // ➕ Añadido: parámetros opcionales para abrir Suscripciones con un preset
+  // parámetros opcionales para abrir Suscripciones con un preset
   Subscriptions: { preset?: 'upcoming'; days?: number } | undefined;
 };
 

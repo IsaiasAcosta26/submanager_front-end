@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const DEFAULT_PC_IP = '192.168.1.5';
+const DEFAULT_PC_IP = '192.168.1.6';
 const DEFAULT_ACCOUNT_ID = 1;
 
 const KEYS = {

@@ -1,14 +1,17 @@
+// src/screens/SubscriptionsListScreen.tsx
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, RefreshControl, Text, TextInput, TouchableOpacity, View, Modal } from 'react-native';
+import { FlatList, RefreshControl, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Card, Loader, Row, styles } from '../ui/components';
 import { colors, radius } from '../ui/theme';
 import { getAccountId } from '../ui/config';
-import { subscriptionsApi, tagsApi } from '../api/client';
+import { subscriptionsApi } from '../api/client';
 import { useRoute, RouteProp, useNavigation } from '@react-navigation/native';
 import type { RootStackParamList } from '../navigation';
 import { getSubscriptionsPreset, setSubscriptionsPreset } from '../ui/prefs';
 import { normalizePage, type PageUI } from '../api/models';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+// === NUEVO ===
+import { categoriesApi } from '../api/client';
 
 type Nav = BottomTabNavigationProp<RootStackParamList, 'Subscriptions'>;
 
@@ -21,8 +24,13 @@ type Sub = {
   nextRenewalDate?: string;
   status?: string;
 };
-type Tag = { id: number; name: string; color?: string };
 
+type Category = { id: number; name: string };
+
+type StatusFilter = 'ALL' | 'ACTIVE' | 'PAUSED' | 'CANCELED';
+type CycleFilter = 'ALL' | 'MONTHLY' | 'YEARLY' | 'WEEKLY';
+
+// util para YYYY-MM-DD sin problemas de zona horaria
 const fmtDate = (d: Date) => {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -36,7 +44,7 @@ export default function SubscriptionsListScreen() {
   const routePreset = route.params?.preset;
   const routeDays = route.params?.days ?? undefined;
 
-  const [preset, setPreset] = useState<typeof routePreset>(undefined);
+  const [preset, setPreset] = useState<typeof routePreset>(undefined); // undefined | 'upcoming'
   const [days, setDays] = useState<number>(routeDays ?? 14);
 
   const [query, setQuery] = useState('');
@@ -46,13 +54,28 @@ export default function SubscriptionsListScreen() {
   const [err, setErr] = useState<string | null>(null);
   const [fetchingMore, setFetchingMore] = useState(false);
 
-  // tags filter
-  const [tags, setTags] = useState<Tag[]>([]);
-  const [tagOpen, setTagOpen] = useState(false);
-  const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
-  const [tagsMode, setTagsMode] = useState<'any' | 'all'>('any');
+  // ====== NUEVO: estado de filtros y orden ======
+  const [showFilters, setShowFilters] = useState(false);
+  const [provider, setProvider] = useState('');
+  const [status, setStatus] = useState<StatusFilter>('ALL');
+  const [cycle, setCycle] = useState<CycleFilter>('ALL');
+  const [minPrice, setMinPrice] = useState<string>('');
+  const [maxPrice, setMaxPrice] = useState<string>('');
+  const [categoryId, setCategoryId] = useState<number | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [sortBy, setSortBy] = useState<'nextRenewalDate' | 'price' | 'name'>('nextRenewalDate');
+  const [direction, setDirection] = useState<'asc' | 'desc'>('asc');
 
-  // Header button
+  const loadCategories = useCallback(async () => {
+    try {
+      const res = await categoriesApi.list();
+      setCategories(Array.isArray(res.data) ? res.data : []);
+    } catch {
+      setCategories([]);
+    }
+  }, []);
+
+  // Botón "Nueva" en header
   useEffect(() => {
     nav.setOptions({
       headerRight: () => (
@@ -72,17 +95,17 @@ export default function SubscriptionsListScreen() {
     });
   }, [nav]);
 
-  // refetch on focus
+  // Al volver a esta pantalla, refrescar
   useEffect(() => {
     const unsub = nav.addListener('focus', () => load(true));
     return unsub;
-  }, [nav]);
+  }, [nav /* load está en deps del hook de más abajo */]);
 
-  // initial
+  // === CARGA INICIAL ===
   useEffect(() => {
     (async () => {
-      const tagRes = await tagsApi.list().catch(() => ({ data: [] }));
-      setTags(Array.isArray(tagRes.data) ? tagRes.data : []);
+      // Cargar categorías una vez (para el filtro)
+      loadCategories();
 
       if (routePreset) {
         setPreset(routePreset);
@@ -104,6 +127,7 @@ export default function SubscriptionsListScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // === FETCH ===
   const load = useCallback(
     async (reset = true, override?: { preset?: 'upcoming'; days?: number }) => {
       try {
@@ -120,8 +144,8 @@ export default function SubscriptionsListScreen() {
           nameContains: query || undefined,
           page: p,
           size: 10,
-          sortBy: 'nextRenewalDate',
-          direction: 'asc',
+          sortBy,
+          direction,
         };
 
         if (effPreset === 'upcoming') {
@@ -132,24 +156,53 @@ export default function SubscriptionsListScreen() {
           params.renewalTo = fmtDate(to);
         }
 
-        if (selectedTagIds.length) {
-          params.tagIds = selectedTagIds; // axios → tagIds=1&tagIds=2
-          params.tagsMode = tagsMode;
-        }
+        // ====== NUEVO: aplicar filtros si hay ======
+        if (provider.trim()) params.provider = provider.trim();
+        if (status !== 'ALL') params.status = status;
+        if (cycle !== 'ALL') params.billingCycle = cycle;
+        const min = Number(minPrice.replace(',', '.'));
+        const max = Number(maxPrice.replace(',', '.'));
+        if (Number.isFinite(min)) params.minPrice = min;
+        if (Number.isFinite(max)) params.maxPrice = max;
+        if (categoryId != null) params.categoryId = categoryId;
 
         const res = await subscriptionsApi.search(params);
         const data = normalizePage<Sub>(res.data);
         setPage((prev) =>
-          reset || !prev ? data : { ...data, content: [...(prev.content || []), ...data.content], number: data.number }
+          reset || !prev
+            ? data
+            : { ...data, content: [...(prev.content || []), ...data.content], number: data.number }
         );
       } catch (e: any) {
         setErr(e?.message ?? 'Error cargando suscripciones');
-        setPage({ content: [], number: 0, size: 10, totalPages: 0, totalElements: 0, first: true, last: true });
+        setPage({
+          content: [],
+          number: 0,
+          size: 10,
+          totalPages: 0,
+          totalElements: 0,
+          first: true,
+          last: true,
+        });
       } finally {
         if (reset) setLoading(false);
       }
     },
-    [query, page?.number, preset, days, selectedTagIds, tagsMode]
+    [
+      query,
+      page?.number,
+      preset,
+      days,
+      // NUEVO:
+      provider,
+      status,
+      cycle,
+      minPrice,
+      maxPrice,
+      categoryId,
+      sortBy,
+      direction,
+    ]
   );
 
   const onRefresh = async () => {
@@ -171,26 +224,19 @@ export default function SubscriptionsListScreen() {
     }
   };
 
-  // presets
+  // === CONTROLES DE PRESET ===
   const activateAll = async () => {
     setPreset(undefined);
     await setSubscriptionsPreset(null as any);
     await load(true, { preset: undefined });
   };
+
   const activateUpcoming = async (d?: number) => {
     const newDays = Number(d ?? days ?? 14);
     setPreset('upcoming');
     setDays(newDays);
     await setSubscriptionsPreset({ preset: 'upcoming', days: newDays } as any);
     await load(true, { preset: 'upcoming', days: newDays });
-  };
-
-  const toggleTag = (id: number) =>
-    setSelectedTagIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-
-  const clearTagFilter = async () => {
-    setSelectedTagIds([]);
-    await load(true);
   };
 
   const items = useMemo(() => page?.content ?? [], [page]);
@@ -245,29 +291,265 @@ export default function SubscriptionsListScreen() {
               backgroundColor: preset === 'upcoming' ? colors.accent : 'transparent',
             }}
           >
-            <Text style={{ color: preset === 'upcoming' ? 'white' : colors.text, fontWeight: '700' }}>Próximos</Text>
+            <Text style={{ color: preset === 'upcoming' ? 'white' : colors.text, fontWeight: '700' }}>
+              Próximos
+            </Text>
           </TouchableOpacity>
 
-          {/* Botón Filtro por Tags */}
+          {/* ====== NUEVO: botón para mostrar/ocultar filtros ====== */}
           <TouchableOpacity
-            onPress={() => setTagOpen(true)}
+            onPress={() => setShowFilters((v) => !v)}
             style={{
               marginLeft: 'auto',
-              paddingHorizontal: 14,
+              paddingHorizontal: 12,
               paddingVertical: 8,
               borderRadius: 999,
               borderWidth: 1,
-              borderColor: colors.border,
-              backgroundColor: '#0b1220',
+              borderColor: showFilters ? colors.accent : colors.border,
+              backgroundColor: showFilters ? colors.accent : 'transparent',
             }}
           >
-            <Text style={{ color: colors.text, fontWeight: '700' }}>
-              Tags {selectedTagIds.length ? `(${selectedTagIds.length})` : ''}
+            <Text style={{ color: showFilters ? 'white' : colors.text, fontWeight: '700' }}>
+              {showFilters ? 'Ocultar filtros' : 'Filtros'}
             </Text>
           </TouchableOpacity>
         </View>
 
-        {/* Chips de días cuando preset=upcoming */}
+        {/* ====== NUEVO: Panel de Filtros ====== */}
+        {showFilters && (
+          <View
+            style={{
+              backgroundColor: '#0b1220',
+              borderColor: colors.border,
+              borderWidth: 1,
+              padding: 10,
+              borderRadius: radius.md,
+              marginBottom: 10,
+              gap: 8,
+            }}
+          >
+            {/* Proveedor */}
+            <TextInput
+              placeholder="Proveedor… (p.ej. Netflix)"
+              placeholderTextColor={colors.muted}
+              value={provider}
+              onChangeText={setProvider}
+              style={{
+                backgroundColor: '#0b1220',
+                color: colors.text,
+                borderRadius: radius.md,
+                padding: 10,
+                borderWidth: 1,
+                borderColor: colors.border,
+              }}
+            />
+
+            {/* Estado */}
+            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+              {(['ALL', 'ACTIVE', 'PAUSED', 'CANCELED'] as StatusFilter[]).map((s) => {
+                const active = status === s;
+                const label =
+                  s === 'ALL' ? 'Todos' : s === 'ACTIVE' ? 'Activos' : s === 'PAUSED' ? 'Pausados' : 'Cancelados';
+                return (
+                  <TouchableOpacity
+                    key={s}
+                    onPress={() => setStatus(s)}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: active ? colors.accent : colors.border,
+                      backgroundColor: active ? colors.accent : 'transparent',
+                    }}
+                  >
+                    <Text style={{ color: active ? 'white' : colors.text, fontWeight: '700' }}>{label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* Ciclo */}
+            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+              {(['ALL', 'MONTHLY', 'YEARLY', 'WEEKLY'] as CycleFilter[]).map((c) => {
+                const active = cycle === c;
+                const label = c === 'ALL' ? 'Todos' : c === 'MONTHLY' ? 'Mensual' : c === 'YEARLY' ? 'Anual' : 'Semanal';
+                return (
+                  <TouchableOpacity
+                    key={c}
+                    onPress={() => setCycle(c)}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: active ? colors.accent : colors.border,
+                      backgroundColor: active ? colors.accent : 'transparent',
+                    }}
+                  >
+                    <Text style={{ color: active ? 'white' : colors.text, fontWeight: '700' }}>{label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* Precio min / max */}
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TextInput
+                placeholder="Precio min"
+                placeholderTextColor={colors.muted}
+                keyboardType="decimal-pad"
+                value={minPrice}
+                onChangeText={(t) => setMinPrice(t.replace(',', '.'))}
+                style={{
+                  flex: 1,
+                  backgroundColor: '#0b1220',
+                  color: colors.text,
+                  borderRadius: radius.md,
+                  padding: 10,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                }}
+              />
+              <TextInput
+                placeholder="Precio max"
+                placeholderTextColor={colors.muted}
+                keyboardType="decimal-pad"
+                value={maxPrice}
+                onChangeText={(t) => setMaxPrice(t.replace(',', '.'))}
+                style={{
+                  flex: 1,
+                  backgroundColor: '#0b1220',
+                  color: colors.text,
+                  borderRadius: radius.md,
+                  padding: 10,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                }}
+              />
+            </View>
+
+            {/* Categoría */}
+            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+              <TouchableOpacity
+                onPress={() => setCategoryId(null)}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  borderColor: categoryId == null ? colors.accent : colors.border,
+                  backgroundColor: categoryId == null ? colors.accent : 'transparent',
+                }}
+              >
+                <Text style={{ color: categoryId == null ? 'white' : colors.text, fontWeight: '700' }}>Todas</Text>
+              </TouchableOpacity>
+
+              {categories.map((c) => {
+                const active = categoryId === c.id;
+                return (
+                  <TouchableOpacity
+                    key={c.id}
+                    onPress={() => setCategoryId(c.id)}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: active ? colors.accent : colors.border,
+                      backgroundColor: active ? colors.accent : 'transparent',
+                    }}
+                  >
+                    <Text style={{ color: active ? 'white' : colors.text, fontWeight: '700' }}>{c.name}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* Orden */}
+            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+              {(['nextRenewalDate', 'price', 'name'] as const).map((f) => {
+                const active = sortBy === f;
+                const label = f === 'nextRenewalDate' ? 'Fecha' : f === 'price' ? 'Precio' : 'Nombre';
+                return (
+                  <TouchableOpacity
+                    key={f}
+                    onPress={() => setSortBy(f)}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: active ? colors.accent : colors.border,
+                      backgroundColor: active ? colors.accent : 'transparent',
+                    }}
+                  >
+                    <Text style={{ color: active ? 'white' : colors.text, fontWeight: '700' }}>{label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+
+              {(['asc', 'desc'] as const).map((d) => {
+                const active = direction === d;
+                const label = d === 'asc' ? 'Asc' : 'Desc';
+                return (
+                  <TouchableOpacity
+                    key={d}
+                    onPress={() => setDirection(d)}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: active ? colors.accent : colors.border,
+                      backgroundColor: active ? colors.accent : 'transparent',
+                    }}
+                  >
+                    <Text style={{ color: active ? 'white' : colors.text, fontWeight: '700' }}>{label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* Acciones del panel */}
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+              <TouchableOpacity
+                onPress={() => load(true)}
+                style={{
+                  backgroundColor: colors.accent,
+                  paddingVertical: 10,
+                  paddingHorizontal: 12,
+                  borderRadius: radius.md,
+                }}
+              >
+                <Text style={{ color: 'white', fontWeight: '800' }}>Aplicar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  setProvider('');
+                  setStatus('ALL');
+                  setCycle('ALL');
+                  setMinPrice('');
+                  setMaxPrice('');
+                  setCategoryId(null);
+                  setSortBy('nextRenewalDate');
+                  setDirection('asc');
+                  load(true);
+                }}
+                style={{
+                  backgroundColor: colors.border,
+                  paddingVertical: 10,
+                  paddingHorizontal: 12,
+                  borderRadius: radius.md,
+                }}
+              >
+                <Text style={{ color: colors.text, fontWeight: '800' }}>Limpiar</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {/* Aviso y chips cuando el preset 'upcoming' está activo */}
         {preset === 'upcoming' && (
           <View
             style={{
@@ -279,7 +561,9 @@ export default function SubscriptionsListScreen() {
               marginBottom: 10,
             }}
           >
-            <Text style={{ color: colors.text, marginBottom: 8 }}>Mostrando renovaciones de los próximos {days} días.</Text>
+            <Text style={{ color: colors.text, marginBottom: 8 }}>
+              Mostrando renovaciones de los próximos {days} días.
+            </Text>
 
             <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
               {[7, 14, 30].map((d) => {
@@ -349,7 +633,11 @@ export default function SubscriptionsListScreen() {
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
             onEndReachedThreshold={0.2}
             onEndReached={onEnd}
-            ListFooterComponent={fetchingMore ? <Text style={{ color: colors.muted, textAlign: 'center', paddingVertical: 8 }}>Cargando…</Text> : null}
+            ListFooterComponent={
+              fetchingMore ? (
+                <Text style={{ color: colors.muted, textAlign: 'center', paddingVertical: 8 }}>Cargando…</Text>
+              ) : null
+            }
             showsVerticalScrollIndicator={false}
           />
         )}
@@ -376,101 +664,6 @@ export default function SubscriptionsListScreen() {
       >
         <Text style={{ color: 'white', fontSize: 28, lineHeight: 28, fontWeight: '800' }}>＋</Text>
       </TouchableOpacity>
-
-      {/* Modal filtro de Tags */}
-      <Modal visible={tagOpen} transparent animationType="fade" onRequestClose={() => setTagOpen(false)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-          <View style={{ backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: 12, width: '100%', maxHeight: '70%' }}>
-            <Text style={{ color: colors.text, fontWeight: '800', fontSize: 16, marginBottom: 8 }}>Filtrar por etiquetas</Text>
-
-            {/* Modo */}
-            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
-              {(['any', 'all'] as const).map((m) => {
-                const active = tagsMode === m;
-                return (
-                  <TouchableOpacity
-                    key={m}
-                    onPress={() => setTagsMode(m)}
-                    style={{
-                      paddingHorizontal: 10,
-                      paddingVertical: 6,
-                      borderRadius: 999,
-                      borderWidth: 1,
-                      borderColor: active ? colors.accent : colors.border,
-                      backgroundColor: active ? colors.accent : 'transparent',
-                    }}
-                  >
-                    <Text style={{ color: active ? 'white' : colors.text, fontWeight: '800' }}>
-                      {m === 'any' ? 'Cualquiera' : 'Todas'}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            {tags.length === 0 ? (
-              <Text style={{ color: colors.muted, marginBottom: 8 }}>No hay etiquetas.</Text>
-            ) : (
-              <FlatList
-                data={tags}
-                keyExtractor={(t) => String(t.id)}
-                renderItem={({ item }) => {
-                  const active = selectedTagIds.includes(item.id);
-                  return (
-                    <TouchableOpacity
-                      onPress={() => toggleTag(item.id)}
-                      style={{
-                        paddingVertical: 10,
-                        borderBottomWidth: 1,
-                        borderBottomColor: colors.border,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                        <View
-                          style={{
-                            width: 14,
-                            height: 14,
-                            borderRadius: 7,
-                            backgroundColor: item.color || '#374151',
-                            borderWidth: 1,
-                            borderColor: colors.border,
-                          }}
-                        />
-                        <Text style={{ color: colors.text }}>{item.name}</Text>
-                      </View>
-                      <Text style={{ color: active ? colors.accent : colors.muted, fontWeight: '800' }}>{active ? '✓' : ' '}</Text>
-                    </TouchableOpacity>
-                  );
-                }}
-                style={{ maxHeight: 320 }}
-              />
-            )}
-
-            <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end', marginTop: 10 }}>
-              {selectedTagIds.length > 0 && (
-                <TouchableOpacity
-                  onPress={clearTagFilter}
-                  style={{ backgroundColor: colors.border, paddingVertical: 8, paddingHorizontal: 12, borderRadius: radius.md }}
-                >
-                  <Text style={{ color: colors.text, fontWeight: '800' }}>Quitar filtros</Text>
-                </TouchableOpacity>
-              )}
-              <TouchableOpacity
-                onPress={async () => {
-                  setTagOpen(false);
-                  await load(true);
-                }}
-                style={{ backgroundColor: colors.accent, paddingVertical: 8, paddingHorizontal: 12, borderRadius: radius.md }}
-              >
-                <Text style={{ color: 'white', fontWeight: '800' }}>Aplicar</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 }

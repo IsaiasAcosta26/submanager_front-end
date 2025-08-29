@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { Alert, FlatList, RefreshControl, Text, TouchableOpacity, View } from 'react-native';
-import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
+import { Alert, FlatList, RefreshControl, Text, TouchableOpacity, View, BackHandler } from 'react-native'; // ← añadido BackHandler
+import { useNavigation, useRoute, RouteProp, useFocusEffect } from '@react-navigation/native'; // ← añadido useFocusEffect
 import type { RootStackParamList } from '../navigation';
 import { Card, Loader, Row, styles } from '../ui/components';
 import { colors, radius } from '../ui/theme';
@@ -47,12 +47,18 @@ export default function SubscriptionDetailScreen() {
   const [err, setErr] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
 
+  // ← NUEVO: back seguro (si no hay stack, ir a Dashboard)
+  const safeGoBack = useCallback(() => {
+    if (nav.canGoBack()) nav.goBack();
+    else nav.navigate('Dashboard');
+  }, [nav]);
+
   useLayoutEffect(() => {
     nav.setOptions({
       title: 'Detalle',
       headerLeft: () => (
         <TouchableOpacity
-          onPress={() => nav.goBack()}
+          onPress={safeGoBack}  // ← antes: nav.goBack()
           style={{
             marginLeft: 8,
             paddingHorizontal: 10,
@@ -82,7 +88,18 @@ export default function SubscriptionDetailScreen() {
           </TouchableOpacity>
         ) : null,
     });
-  }, [nav, sub]);
+  }, [nav, sub, safeGoBack]);
+
+  // ← NUEVO: botón físico Android “atrás”
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        safeGoBack();
+        return true;
+      });
+      return () => sub.remove();
+    }, [safeGoBack])
+  );
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -174,7 +191,7 @@ export default function SubscriptionDetailScreen() {
         onPress: async () => {
           try {
             await subscriptionsApi.remove(sub.id);
-            nav.goBack();
+            safeGoBack();
           } catch (e: any) {
             Alert.alert('Error', e?.message ?? 'No se pudo eliminar');
           }

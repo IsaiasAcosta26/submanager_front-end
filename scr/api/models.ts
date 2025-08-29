@@ -1,5 +1,3 @@
-// src/api/models.ts
-
 // ========= Tipos UI que consume el front =========
 export type TopCategoryUI = { name: string; amount: number };
 export type MonthlyPointUI = { label: string; amount: number };
@@ -26,12 +24,11 @@ export type UpcomingItemUI = {
 };
 
 export type DashboardUI = {
-  total: number;                        // de monthlyTotal
-  topCategories: TopCategoryUI[];       // mapeo de CategorySlice
-  monthlySpend: MonthlyPointUI[];       // (por ahora vacío)
-  notifications: NotificationUI[];      // NotificationItem embebido
-  upcoming: UpcomingItemUI[];           // NUEVO: upcomingRenewals
-  // compat con código legado si hiciera falta
+  total: number;
+  topCategories: TopCategoryUI[];
+  monthlySpend: MonthlyPointUI[];      // ← AQUÍ se llenará si el backend lo envía
+  notifications: NotificationUI[];
+  upcoming: UpcomingItemUI[];
   summary?: { totalSpend: number };
 };
 
@@ -62,6 +59,10 @@ export type DashboardDto = {
     createdAt?: string;  // Instant
     status?: 'PENDING' | 'READ' | string;
   }[];
+  // ← NUEVO (opcional): si el backend lo expone
+  monthlySpend?: { label: string; amount: number | string }[]; 
+  // (si prefieres otro nombre en el backend como "monthlyTrend" o "series",
+  //  lo mapeo abajo de forma tolerante)
 };
 
 // ========= Helpers =========
@@ -106,13 +107,29 @@ export function mapDashboardToUI(api: DashboardDto): DashboardUI {
 
   const total = num(api?.monthlyTotal);
 
+  // ← NUEVO: serie mensual tolerante a distintos nombres de campos
+  const rawSeries: any[] =
+    (Array.isArray((api as any)?.monthlySpend) && (api as any).monthlySpend) ||
+    (Array.isArray((api as any)?.monthlyTrend) && (api as any).monthlyTrend) ||
+    (Array.isArray((api as any)?.series) && (api as any).series) ||
+    [];
+
+  const monthlySpend: MonthlyPointUI[] = Array.isArray(rawSeries)
+    ? rawSeries
+        .map((p: any) => ({
+          label: String(p?.label ?? p?.month ?? ''),
+          amount: num(p?.amount ?? p?.total),
+        }))
+        .filter((pt) => pt.label.length > 0)
+    : [];
+
   return {
     total,
     topCategories,
-    monthlySpend: [],              // aún no hay serie mensual del backend
+    monthlySpend,                  // ← ahora sí se rellena si el backend lo manda
     notifications,
     upcoming,
-    summary: { totalSpend: total }, // compat si algo antiguo lo usara
+    summary: { totalSpend: total },
   };
 }
 
